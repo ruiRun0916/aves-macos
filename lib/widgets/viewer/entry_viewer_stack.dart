@@ -300,6 +300,7 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
                                   index: _currentEntryIndex.clamp(0, max(0, entries.length - 1)),
                                   entry: mainEntry,
                                   collection: collection,
+                                  viewerController: viewerController,
                                   overlayAnimation: _overlayOpacityAnimation,
                                   showInspector: _showMacosInspector,
                                   onToggleInspector: () => setState(() => _showMacosInspector = !_showMacosInspector),

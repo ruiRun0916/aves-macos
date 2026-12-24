@@ -100,6 +100,8 @@ class const ThumbnailZoomOverlay({
 
   @override
   Widget build(BuildContext context) {
+    // On macOS, double-click / Space / Enter opens the viewer — never clutter every tile with corner arrows on select!
+    if (Platform.isMacOS) return const SizedBox.shrink();
     final useTvLayout = context.select<GridThemeData, bool>((t) => t.useTvLayout);
     if (useTvLayout) return const SizedBox();
 

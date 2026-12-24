@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Persists and manages the exact macOS folders the user chose to scan.
-/// Unlike the initial port, this does NOT force-scan ~/Desktop or ~/Downloads.
+/// Persists and manages the exact macOS folders the user chose to scan,
+/// plus a zero-CPU-idle kernel FSEvents directory watcher that detects external
+/// additions/removals (e.g. Resilio Sync / browser downloads) automatically.
 class MacosFolderManager extends ChangeNotifier {
   static final MacosFolderManager instance = MacosFolderManager._();
   static const String _prefsKey = 'aves_macos_selected_folders_v1';
@@ -15,9 +17,25 @@ class MacosFolderManager extends ChangeNotifier {
   List<String> _folders = [];
   bool _initialized = false;
 
+  final List<StreamSubscription<FileSystemEvent>> _watchSubs = [];
+  Timer? _watchDebounce;
+  DateTime _suppressWatchUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  final StreamController<void> _externalChangesController = StreamController<void>.broadcast();
+
   List<String> get folders => List.unmodifiable(_folders);
   bool get isInitialized => _initialized;
   bool get hasFolders => _folders.isNotEmpty;
+
+  /// Fires (debounced) when external processes add/remove media files inside watched folders.
+  Stream<void> get onExternalFolderChanges => _externalChangesController.stream;
+
+  /// Call before internal Aves file moves/deletes so we don't trigger a redundant background rescan.
+  void suppressWatcherBriefly([Duration duration = const Duration(seconds: 3)]) {
+    final until = DateTime.now().add(duration);
+    if (until.isAfter(_suppressWatchUntil)) {
+      _suppressWatchUntil = until;
+    }
+  }
 
   Future<void> init() async {
     if (_initialized) return;
@@ -25,12 +43,56 @@ class MacosFolderManager extends ChangeNotifier {
     final saved = prefs.getStringList(_prefsKey) ?? [];
     _folders = saved.where((path) => Directory(path).existsSync()).toList();
     _initialized = true;
+    _restartWatchers();
     notifyListeners();
+  }
+
+  void stopWatchers() {
+    for (final sub in _watchSubs) {
+      sub.cancel();
+    }
+    _watchSubs.clear();
+    _watchDebounce?.cancel();
+    _watchDebounce = null;
+  }
+
+  void _restartWatchers() {
+    stopWatchers();
+
+    if (!Platform.isMacOS || Platform.environment.containsKey('FLUTTER_TEST')) return;
+    for (final folder in _folders) {
+      final dir = Directory(folder);
+      if (!dir.existsSync()) continue;
+      try {
+        final sub = dir.watch(recursive: true).listen(
+          _onFileSystemEvent,
+          onError: (_) {},
+        );
+        _watchSubs.add(sub);
+      } catch (_) {}
+    }
+  }
+
+  void _onFileSystemEvent(FileSystemEvent event) {
+    if (DateTime.now().isBefore(_suppressWatchUntil)) return;
+    final base = p.basename(event.path);
+    // Ignore hidden dotfiles & Resilio Sync / browser temp files
+    if (base.startsWith('.') || base.endsWith('.!sync') || base.endsWith('.tmp') || base.endsWith('.crdownload') || base.endsWith('.part')) {
+      return;
+    }
+    _watchDebounce?.cancel();
+    _watchDebounce = Timer(const Duration(milliseconds: 2200), () {
+      if (DateTime.now().isBefore(_suppressWatchUntil)) return;
+      if (!_externalChangesController.isClosed) {
+        _externalChangesController.add(null);
+      }
+    });
   }
 
   Future<void> _save() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_prefsKey, _folders);
+    _restartWatchers();
   }
 
   /// Opens the native macOS Finder folder selection dialog.

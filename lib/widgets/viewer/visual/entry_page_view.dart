@@ -50,6 +50,7 @@ class const EntryPageView({
 class _EntryPageViewState extends State<EntryPageView> with TickerProviderStateMixin {
   late ValueNotifier<ViewState> _viewStateNotifier;
   late AvesMagnifierController _magnifierController;
+  AnimationController? _zoomAnimController;
   final Set<StreamSubscription> _subscriptions = {};
   final ValueNotifier<Widget?> _actionFeedbackChildNotifier = ValueNotifier(null);
   OverlayEntry? _actionFeedbackOverlayEntry;
@@ -90,6 +91,7 @@ class _EntryPageViewState extends State<EntryPageView> with TickerProviderStateM
     _magnifierController = AvesMagnifierController();
     _subscriptions.add(_magnifierController.stateStream.listen(_onViewStateChanged));
     _subscriptions.add(_magnifierController.scaleBoundariesStream.listen(_onViewScaleBoundariesChanged));
+    _subscriptions.add(viewerController.zoomCommands.listen(_onViewerZoomCommand));
     if (entry.isVideo) {
       _subscriptions.add(mediaSessionService.mediaCommands.listen(_onMediaCommand));
     }
@@ -107,10 +109,68 @@ class _EntryPageViewState extends State<EntryPageView> with TickerProviderStateM
 
   void _unregisterWidget(EntryPageView oldWidget) {
     viewerController.stopAutopilotAnimation(vsync: this);
+    _zoomAnimController?.dispose();
+    _zoomAnimController = null;
     _magnifierController.dispose();
     _subscriptions
       ..forEach((sub) => sub.cancel())
       ..clear();
+  }
+
+  void _onViewerZoomCommand(ViewerZoomAction action) {
+    if (!mounted || viewerController.entryNotifier.value != mainEntry) return;
+    final boundaries = _magnifierController.scaleBoundaries;
+    if (boundaries == null) return;
+
+    final currentScale = _magnifierController.scale ?? boundaries.initialScale;
+    final currentPos = _magnifierController.position;
+    final fitScale = boundaries.initialScale;
+
+    double targetScale;
+    Offset targetPos;
+    switch (action) {
+      case ViewerZoomAction.zoomIn:
+        targetScale = boundaries.clampScale(currentScale * 1.35);
+        targetPos = boundaries.clampPosition(position: currentPos, scale: targetScale);
+      case ViewerZoomAction.zoomOut:
+        targetScale = boundaries.clampScale(currentScale / 1.35);
+        if ((targetScale - fitScale).abs() < fitScale * 0.08) {
+          targetScale = fitScale;
+          targetPos = Offset.zero;
+        } else {
+          targetPos = boundaries.clampPosition(position: currentPos, scale: targetScale);
+        }
+      case ViewerZoomAction.resetFit:
+        targetScale = fitScale;
+        targetPos = Offset.zero;
+      case ViewerZoomAction.actualSize:
+        targetScale = boundaries.clampScale(boundaries.originalScale);
+        targetPos = Offset.zero;
+    }
+
+    _zoomAnimController?.dispose();
+    final anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 165));
+    _zoomAnimController = anim;
+    final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+    final startScale = currentScale;
+    final startPos = currentPos;
+
+    anim.addListener(() {
+      if (!mounted) return;
+      final t = curved.value;
+      final s = startScale + (targetScale - startScale) * t;
+      final pos = Offset.lerp(startPos, targetPos, t)!;
+      _magnifierController.update(scale: s, position: pos, source: ChangeSource.animation);
+    });
+    anim.addStatusListener((status) {
+      if (status == AnimationStatus.completed || status == AnimationStatus.dismissed) {
+        if (identical(_zoomAnimController, anim)) {
+          _zoomAnimController = null;
+        }
+        anim.dispose();
+      }
+    });
+    anim.forward();
   }
 
   @override

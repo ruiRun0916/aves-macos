@@ -11,6 +11,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:leak_tracker/leak_tracker.dart';
 
+enum ViewerZoomAction { zoomIn, zoomOut, resetFit, actualSize }
+
 class ViewerController with CastMixin {
   final ValueNotifier<AvesEntry?> entryNotifier = ValueNotifier(null);
   final ViewerTransition transition;
@@ -30,6 +32,14 @@ class ViewerController with CastMixin {
   Stream<ViewerShowNextEvent> get showNextCommands => _events.where((event) => event is ViewerShowNextEvent).cast<ViewerShowNextEvent>();
 
   Stream<ViewerOverlayToggleEvent> get overlayCommands => _events.where((event) => event is ViewerOverlayToggleEvent).cast<ViewerOverlayToggleEvent>();
+
+  Stream<ViewerZoomAction> get zoomCommands => _events.where((event) => event is ViewerZoomAction).cast<ViewerZoomAction>();
+
+  void triggerZoom(ViewerZoomAction action) {
+    if (!_streamController.isClosed) {
+      _streamController.add(action);
+    }
+  }
 
   bool get autopilot => _autopilotNotifier.value;
 

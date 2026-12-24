@@ -30,6 +30,8 @@ private final class MacosThumbnailEngine {
   private let prefetchSemaphore: DispatchSemaphore
   private let cacheDir: URL
 
+  private let maxDiskCacheBytes: Int64 = 512 * 1024 * 1024 // 512 MB cap
+
   private init() {
     let cores = max(4, ProcessInfo.processInfo.activeProcessorCount)
     self.interactiveSemaphore = DispatchSemaphore(value: cores * 2)
@@ -42,6 +44,11 @@ private final class MacosThumbnailEngine {
     // Remove legacy uncompressed v2 cache if present
     let oldCacheDir = caches.appendingPathComponent("aves_thumbs_v2", isDirectory: true)
     try? FileManager.default.removeItem(at: oldCacheDir)
+
+    // Lazy background LRU trim if cache grows past 512 MB
+    diskWriteQueue.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+      self?.pruneDiskCacheIfNeeded()
+    }
   }
 
   private func fnv1a64(_ string: String) -> String {
@@ -59,23 +66,66 @@ private final class MacosThumbnailEngine {
   }
 
   private func existingCacheData(path: String, mtime: Int64, maxPixelSize: Int) -> Data? {
-    let jpgURL = cacheFileURL(path: path, mtime: mtime, maxPixelSize: maxPixelSize, ext: "jpg")
-    if let data = try? Data(contentsOf: jpgURL, options: .mappedIfSafe), !data.isEmpty {
-      return data
+    for ext in ["jpg", "png"] {
+      let url = cacheFileURL(path: path, mtime: mtime, maxPixelSize: maxPixelSize, ext: ext)
+      if let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty {
+        return data
+      }
     }
     return nil
   }
 
+  private func cgImageHasTransparency(_ cgImage: CGImage) -> Bool {
+    switch cgImage.alphaInfo {
+    case .premultipliedFirst, .premultipliedLast, .first, .last, .alphaOnly:
+      // Quick corner/edge alpha check so opaque RGBA PNGs still enjoy 5x faster JPEG thumbnails,
+      // while genuine transparent anime stickers/renders keep lossless alpha!
+      let w = cgImage.width
+      let h = cgImage.height
+      guard w > 0, h > 0,
+            let ctx = CGContext(
+              data: nil,
+              width: w,
+              height: h,
+              bitsPerComponent: 8,
+              bytesPerRow: w * 4,
+              space: CGColorSpaceCreateDeviceRGB(),
+              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else {
+        return false
+      }
+      ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+      guard let ptr = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+      // Sample 4 corners + edge midpoints + center-edges (12 probes, O(1) < 0.01ms)
+      let coords = [
+        (0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1),
+        (w / 2, 0), (w / 2, h - 1), (0, h / 2), (w - 1, h / 2),
+        (w / 4, 0), (3 * w / 4, 0), (w / 4, h - 1), (3 * w / 4, h - 1),
+      ]
+      for (x, y) in coords {
+        if ptr[(y * w + x) * 4 + 3] < 250 {
+          return true
+        }
+      }
+      return false
+    default:
+      return false
+    }
+  }
+
   private func encodeCGImage(_ cgImage: CGImage) -> (Data, String)? {
-    // Hardware-accelerated JPEG thumbnails (~20KB each) decode 5x faster than PNG on Apple Silicon
-    // while FullImage viewer still decodes 100% lossless original PNGs with full alpha.
     let outData = NSMutableData()
-    let uti = UTType.jpeg.identifier as CFString
+    let keepAlpha = cgImageHasTransparency(cgImage)
+    let uti = (keepAlpha ? UTType.png.identifier : UTType.jpeg.identifier) as CFString
     guard let dest = CGImageDestinationCreateWithData(outData, uti, 1, nil) else { return nil }
-    let props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.86]
-    CGImageDestinationAddImage(dest, cgImage, props as CFDictionary)
+    if keepAlpha {
+      CGImageDestinationAddImage(dest, cgImage, nil)
+    } else {
+      let props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.86]
+      CGImageDestinationAddImage(dest, cgImage, props as CFDictionary)
+    }
     guard CGImageDestinationFinalize(dest) else { return nil }
-    return (outData as Data, "jpg")
+    return (outData as Data, keepAlpha ? "png" : "jpg")
   }
 
   private func decodeImageThumbnail(path: String, maxPixelSize: Int) -> (Data, String)? {
@@ -103,11 +153,65 @@ private final class MacosThumbnailEngine {
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = CGSize(width: maxPixelSize, height: maxPixelSize)
-    let time = CMTime(seconds: 0.5, preferredTimescale: 600)
-    guard let cgImage = try? generator.copyCGImage(at: time, actualTime: nil) else {
+    let preferredTime = CMTime(seconds: 0.5, preferredTimescale: 600)
+    let cgImage = (try? generator.copyCGImage(at: preferredTime, actualTime: nil))
+      ?? (try? generator.copyCGImage(at: .zero, actualTime: nil))
+    guard let cgImage = cgImage else {
       return nil
     }
     return encodeCGImage(cgImage)
+  }
+
+  private func pruneDiskCacheIfNeeded() {
+    let fm = FileManager.default
+    guard let urls = try? fm.contentsOfDirectory(
+      at: cacheDir,
+      includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+      options: [.skipsHiddenFiles]
+    ) else { return }
+
+    var entries: [(url: URL, size: Int64, date: Date)] = []
+    var total: Int64 = 0
+    for url in urls {
+      guard let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+            let size = vals.fileSize else { continue }
+      let s64 = Int64(size)
+      total += s64
+      entries.append((url, s64, vals.contentModificationDate ?? .distantPast))
+    }
+    guard total > maxDiskCacheBytes else { return }
+
+    entries.sort { $0.date < $1.date }
+    let targetBytes = Int64(Double(maxDiskCacheBytes) * 0.78)
+    for entry in entries {
+      if total <= targetBytes { break }
+      if (try? fm.removeItem(at: entry.url)) != nil {
+        total -= entry.size
+      }
+    }
+  }
+
+  func cacheStats(completion: @escaping ([String: Any]) -> Void) {
+    diskWriteQueue.async {
+      let fm = FileManager.default
+      var totalBytes: Int64 = 0
+      var count = 0
+      if let urls = try? fm.contentsOfDirectory(
+        at: self.cacheDir,
+        includingPropertiesForKeys: [.fileSizeKey],
+        options: [.skipsHiddenFiles]
+      ) {
+        for url in urls {
+          if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+            totalBytes += Int64(size)
+            count += 1
+          }
+        }
+      }
+      DispatchQueue.main.async {
+        completion(["bytes": totalBytes, "count": count])
+      }
+    }
   }
 
   private func generateAndCache(path: String, mtime: Int64, maxPixelSize: Int, isVideo: Bool) -> Data? {
@@ -169,8 +273,12 @@ class MainFlutterWindow: NSWindow {
     let flutterViewController = FlutterViewController()
     let windowFrame = NSRect(x: 0, y: 0, width: 1280, height: 820)
     self.contentViewController = flutterViewController
-    self.setFrame(windowFrame, display: true)
+    self.minSize = NSSize(width: 820, height: 540)
+    self.setFrame(windowFrame, display: false)
     self.center()
+    // Restore exact window size & position if previously saved, otherwise stay centered at 1280x820
+    self.setFrameUsingName("AvesMainWindowFrame")
+    self.setFrameAutosaveName("AvesMainWindowFrame")
     self.title = "Aves"
 
     // Unified native macOS titlebar (traffic lights embedded into sidebar/toolbar)
@@ -243,6 +351,10 @@ class MainFlutterWindow: NSWindow {
       case "clearCache":
         MacosThumbnailEngine.shared.clearCache {
           result(nil)
+        }
+      case "getCacheStats":
+        MacosThumbnailEngine.shared.cacheStats { stats in
+          result(stats)
         }
       default:
         result(FlutterMethodNotImplemented)

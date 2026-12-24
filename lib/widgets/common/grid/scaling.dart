@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:aves/model/highlight.dart';
 import 'package:aves/widgets/common/behaviour/eager_scale_gesture_recognizer.dart';
 import 'package:aves/widgets/common/grid/sections/fixed/scale_overlay.dart';
@@ -35,6 +37,7 @@ class _GridScaleGestureDetectorState<T> extends State<GridScaleGestureDetector<T
   Size? _startSize;
   double? _extentMin, _extentMax;
   bool _applyingScale = false;
+  double _macosPinchAnchorScale = 1.0;
   ValueNotifier<Size>? _scaledSizeNotifier;
   OverlayEntry? _overlayEntry;
   ScalerMetadata<T>? _metadata;
@@ -85,6 +88,12 @@ class _GridScaleGestureDetectorState<T> extends State<GridScaleGestureDetector<T
   }
 
   void _onScaleStart(ScaleStartDetails details) {
+    if (Platform.isMacOS) {
+      // On macOS trackpad pinch, bypass Android's grey mosaic overlay and drive smooth
+      // stepped column zoom directly through our zero-flash GPU morph!
+      _macosPinchAnchorScale = 1.0;
+      return;
+    }
     // the gesture detector wrongly detects a new scaling gesture
     // when scaling ends and we apply the new extent, so we prevent this
     // until we scaled and scrolled to the tile in the new grid
@@ -174,6 +183,17 @@ class _GridScaleGestureDetectorState<T> extends State<GridScaleGestureDetector<T
   }
 
   void _onScaleUpdate(ScaleUpdateDetails details) {
+    if (Platform.isMacOS) {
+      final ratio = details.scale / _macosPinchAnchorScale;
+      if (ratio >= 1.22) {
+        _macosPinchAnchorScale = details.scale;
+        context.read<TileExtentController>().stepColumnCount(-1);
+      } else if (ratio <= 0.82) {
+        _macosPinchAnchorScale = details.scale;
+        context.read<TileExtentController>().stepColumnCount(1);
+      }
+      return;
+    }
     final startSize = _startSize;
     final scaledSizeNotifier = _scaledSizeNotifier;
     if (startSize == null || scaledSizeNotifier == null) return;
@@ -194,6 +214,10 @@ class _GridScaleGestureDetectorState<T> extends State<GridScaleGestureDetector<T
   }
 
   void _onScaleEnd(ScaleEndDetails details) {
+    if (Platform.isMacOS) {
+      _macosPinchAnchorScale = 1.0;
+      return;
+    }
     final scaledSizeNotifier = _scaledSizeNotifier;
     if (scaledSizeNotifier == null) return;
 

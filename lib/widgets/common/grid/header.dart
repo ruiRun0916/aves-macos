@@ -9,6 +9,7 @@ import 'package:aves/theme/styles.dart';
 import 'package:aves/widgets/common/basic/gestures/gesture_detector.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
 import 'package:aves/widgets/common/grid/sections/list_layout.dart';
+import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -37,63 +38,78 @@ class const SectionHeader<T>({
 
     final theme = Theme.of(context);
 
+    final sectionCount = Platform.isMacOS ? _getSectionEntries(context).length : 0;
+
     Widget child = Container(
       padding: padding,
       constraints: BoxConstraints(minHeight: leadingSize.height),
-      child: AGestureDetector(
-        onTap: onTap,
-        onLongPress: selectable
-            ? Feedback.wrapForLongPress(() {
-                final selection = context.read<Selection<T>>();
-                if (selection.isSelecting) {
-                  _toggleSectionSelection(context);
-                } else {
-                  selection.select();
-                  selection.addToSelection(_getSectionEntries(context));
-                }
-              }, context)
-            : null,
-        longPressTimeout: settings.longPressTimeout,
-        child: Text.rich(
-          TextSpan(
-            children: [
-              if (!Platform.isMacOS || leading != null)
-              WidgetSpan(
-                alignment: widgetSpanAlignment,
-                child: Theme(
-                  data: theme.copyWith(
-                    iconTheme: theme.iconTheme.copyWith(
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                  child: _SectionSelectableLeading<T>(
-                    selectable: selectable,
-                    sectionKey: sectionKey,
-                    browsingBuilder: leading != null
-                        ? (context) => Container(
-                            width: leadingSize.width,
-                            height: leadingSize.height,
-                            margin: leadingMargin,
-                            child: leading,
-                          )
-                        : null,
-                    onPressed: onTap,
-                  ),
-                ),
-              ),
-              TextSpan(
-                text: title,
-                style: _headerTextStyle(context),
-              ),
-              if (trailing != null)
+      child: MouseRegion(
+        cursor: selectable ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: AGestureDetector(
+          onTap: onTap,
+          onLongPress: selectable
+              ? Feedback.wrapForLongPress(() {
+                  final selection = context.read<Selection<T>>();
+                  if (selection.isSelecting) {
+                    _toggleSectionSelection(context);
+                  } else {
+                    selection.select();
+                    selection.addToSelection(_getSectionEntries(context));
+                  }
+                }, context)
+              : null,
+          longPressTimeout: settings.longPressTimeout,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                if (!Platform.isMacOS || leading != null)
                 WidgetSpan(
                   alignment: widgetSpanAlignment,
-                  child: Container(
-                    margin: trailingMargin,
-                    child: trailing,
+                  child: Theme(
+                    data: theme.copyWith(
+                      iconTheme: theme.iconTheme.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    child: _SectionSelectableLeading<T>(
+                      selectable: selectable,
+                      sectionKey: sectionKey,
+                      browsingBuilder: leading != null
+                          ? (context) => Container(
+                              width: leadingSize.width,
+                              height: leadingSize.height,
+                              margin: leadingMargin,
+                              child: leading,
+                            )
+                          : null,
+                      onPressed: onTap,
+                    ),
                   ),
                 ),
-            ],
+                TextSpan(
+                  text: title,
+                  style: _headerTextStyle(context),
+                ),
+                if (Platform.isMacOS && sectionCount > 0)
+                  TextSpan(
+                    text: '  $sectionCount 张',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: MacosPalette.of(context).secondaryText,
+                    ),
+                  ),
+                if (trailing != null)
+                  WidgetSpan(
+                    alignment: widgetSpanAlignment,
+                    child: Container(
+                      margin: trailingMargin,
+                      child: trailing,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

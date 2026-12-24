@@ -2,6 +2,7 @@ import 'package:aves/model/settings/settings.dart';
 import 'package:aves/model/source/collection_source.dart';
 import 'package:aves/services/common/services.dart';
 import 'package:aves/services/macos/macos_folder_manager.dart';
+import 'package:aves/services/macos/macos_media_fetch_service.dart';
 import 'package:aves/widgets/collection/collection_page.dart';
 import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
@@ -90,6 +91,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
   final TextEditingController _searchController = TextEditingController();
   _SettingsPane _selectedPane = _SettingsPane.folders;
   String _searchQuery = '';
+  ({int bytes, int count})? _diskCacheStats;
 
   @override
   void initState() {
@@ -97,6 +99,20 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
     _folderManager.addListener(_onFoldersChanged);
     _folderManager.init();
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
+    _refreshDiskCacheStats();
+  }
+
+  Future<void> _refreshDiskCacheStats() async {
+    final stats = await MacosMediaFetchService.getDiskCacheStats();
+    if (mounted) {
+      setState(() => _diskCacheStats = stats);
+    }
+  }
+
+  String _formatCacheBytes(int bytes) {
+    if (bytes <= 0) return '0 B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   @override
@@ -820,8 +836,10 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
           palette: palette,
           children: [
             _SettingLine(
-              title: '清理内存图片缓存',
-              subtitle: '如果修改了外部图片后缩略图未刷新，可点此立即释放缓存',
+              title: '清理缩略图与内存缓存',
+              subtitle: _diskCacheStats != null
+                  ? 'SSD 硬件加速缓存：${_formatCacheBytes(_diskCacheStats!.bytes)}（${_diskCacheStats!.count} 张，上限 512 MB 自动清理）'
+                  : '如外部修改了图片后缩略图未刷新，可点此立即重建缓存',
               trailing: OutlinedButton(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: palette.primaryText,
@@ -834,6 +852,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                   PaintingBinding.instance.imageCache.clear();
                   PaintingBinding.instance.imageCache.clearLiveImages();
                   await mediaFetchService.clearImageDiskCache();
+                  await _refreshDiskCacheStats();
                   if (context.mounted) {
                     showMacosToast(context, '已清理内存与磁盘缩略图缓存', icon: Icons.check_rounded);
                   }
@@ -866,14 +885,17 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
           ],
         ),
         const SizedBox(height: 20),
-        const _GroupLabel('方向键与快速编辑'),
+        const _GroupLabel('方向键与大图查看器'),
         _GroupedCard(
           palette: palette,
           children: const [
             _ShortcutLine(label: '上下左右移动选中 / 切换大图', keys: ['←', '↑', '↓', '→']),
             _ShortcutLine(label: '按住方向键高速连续翻图', keys: ['长按 ← / →']),
+            _ShortcutLine(label: '跳至第一张 / 最后一张', keys: ['Home', 'End']),
+            _ShortcutLine(label: '大图放大 / 缩小 / 适应窗口 / 100%', keys: ['⌘+', '⌘-', '⌘0', '⌘1']),
+            _ShortcutLine(label: '按住 Command 滚轮缩放', keys: ['⌘', '滚轮']),
             _ShortcutLine(label: '收藏 / 取消收藏', keys: ['F']),
-            _ShortcutLine(label: '顺时针旋转 90°', keys: ['R']),
+            _ShortcutLine(label: '顺时针 / 逆时针旋转 90°', keys: ['R', '⇧R']),
             _ShortcutLine(label: '移到废纸篓', keys: ['⌘⌫', 'Delete']),
           ],
         ),
@@ -882,8 +904,8 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
         _GroupedCard(
           palette: palette,
           children: const [
-            _ShortcutLine(label: '放大 / 缩小缩略图', keys: ['⌘+', '⌘-']),
-            _ShortcutLine(label: '显示 / 隐藏照片信息栏', keys: ['⌘I']),
+            _ShortcutLine(label: '放大 / 缩小缩略图网格', keys: ['⌘+', '⌘-', '双指捏合']),
+            _ShortcutLine(label: '显示 / 隐藏照片信息栏', keys: ['⌘I', 'I']),
             _ShortcutLine(label: '显示 / 隐藏左侧边栏', keys: ['⌘\\', '⌥⌘S']),
             _ShortcutLine(label: '返回 / 前进上一相簿', keys: ['⌘[', '⌘]']),
             _ShortcutLine(label: '聚焦搜索框', keys: ['⌘F']),

@@ -182,6 +182,19 @@ class MacosMediaFetchService implements MediaFetchService {
     } catch (_) {}
   }
 
+  static Future<({int bytes, int count})> getDiskCacheStats() async {
+    if (!Platform.isMacOS) return (bytes: 0, count: 0);
+    try {
+      final map = await _thumbChannel.invokeMethod<Map<Object?, Object?>>('getCacheStats');
+      if (map != null) {
+        final bytes = (map['bytes'] as num?)?.toInt() ?? 0;
+        final count = (map['count'] as num?)?.toInt() ?? 0;
+        return (bytes: bytes, count: count);
+      }
+    } catch (_) {}
+    return (bytes: 0, count: 0);
+  }
+
   @override
   Future<void> clearImageMemoryCache() async {
     PaintingBinding.instance.imageCache.clear();

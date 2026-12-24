@@ -9,6 +9,7 @@ import 'package:aves/widgets/common/thumbnail/image.dart';
 import 'package:aves/widgets/desktop/desktop_inspector.dart';
 import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/viewer/action/entry_action_delegate.dart';
+import 'package:aves/widgets/viewer/controls/controller.dart';
 import 'package:aves/widgets/viewer/controls/notifications.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,6 +27,7 @@ class MacosViewerChrome extends StatefulWidget {
   final int index;
   final AvesEntry entry;
   final CollectionLens? collection;
+  final ViewerController? viewerController;
   final Animation<double> overlayAnimation;
   final bool showInspector;
   final VoidCallback onToggleInspector;
@@ -37,6 +39,7 @@ class MacosViewerChrome extends StatefulWidget {
     required this.index,
     required this.entry,
     required this.collection,
+    this.viewerController,
     required this.overlayAnimation,
     required this.showInspector,
     required this.onToggleInspector,
@@ -113,8 +116,10 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
 
     return Stack(
       children: [
-        // ---- Unified 58pt Translucent Top Bar ----
-        Positioned(
+        // ---- Unified 58pt Translucent Top Bar (synchronized 220ms slide with Inspector) ----
+        AnimatedPositioned(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
           top: 0,
           left: 0,
           right: widget.showInspector ? 300 : 0,
@@ -148,116 +153,154 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
                           color: palette.toolbarBg,
                           border: Border(bottom: BorderSide(color: palette.divider, width: 0.6)),
                         ),
-                        child: Row(
-                          children: [
-                            // Back glass pill cleanly clearing traffic lights
-                            _ViewerBackPill(onTap: widget.onClose),
-                            if (widget.entries.length > 1) ...[
-                              const SizedBox(width: 10),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: palette.controlFill.withValues(alpha: 0.72),
-                                  borderRadius: BorderRadius.circular(11),
-                                ),
-                                child: Text(
-                                  '${widget.index + 1} / ${widget.entries.length}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
-                                    color: palette.secondaryText,
-                                  ),
-                                ),
-                              ),
-                            ],
-
-                            const SizedBox(width: 14),
-
-                            // Centered title + metadata stack (also acts as native window drag bar)
-                            Expanded(
-                              child: MacosWindowDragArea(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600,
-                                        color: palette.primaryText,
-                                        height: 1.18,
-                                      ),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final showZoomCapsule = widget.viewerController != null && constraints.maxWidth >= 680;
+                            final compactActions = constraints.maxWidth < 540;
+                            return Row(
+                              children: [
+                                // Back glass pill cleanly clearing traffic lights
+                                _ViewerBackPill(onTap: widget.onClose),
+                                if (widget.entries.length > 1 && !compactActions) ...[
+                                  const SizedBox(width: 10),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: palette.controlFill.withValues(alpha: 0.72),
+                                      borderRadius: BorderRadius.circular(11),
                                     ),
-                                    const SizedBox(height: 1.5),
-                                    Text(
-                                      subtitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                    child: Text(
+                                      '${widget.index + 1} / ${widget.entries.length}',
                                       style: TextStyle(
                                         fontSize: 12,
+                                        fontWeight: FontWeight.w500,
                                         fontFeatures: const [FontFeature.tabularFigures()],
                                         color: palette.secondaryText,
-                                        height: 1.15,
                                       ),
+                                    ),
+                                  ),
+                                ],
+
+                                const SizedBox(width: 12),
+
+                                // Centered title + metadata stack (also acts as native window drag bar)
+                                Expanded(
+                                  child: MacosWindowDragArea(
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                            color: palette.primaryText,
+                                            height: 1.18,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 1.5),
+                                        Text(
+                                          subtitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontFeatures: const [FontFeature.tabularFigures()],
+                                            color: palette.secondaryText,
+                                            height: 1.15,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+
+                                const SizedBox(width: 12),
+
+                                // Right glass zoom + action capsules (38pt height, 20.5pt icons)
+                                if (showZoomCapsule) ...[
+                                  MacosGlassCapsule(
+                                    height: 38,
+                                    children: [
+                                      _ViewerActionBtn(
+                                        icon: Icons.zoom_out_rounded,
+                                        tooltip: '缩小 (⌘-)',
+                                        onTap: () => widget.viewerController!.triggerZoom(ViewerZoomAction.zoomOut),
+                                      ),
+                                      _ViewerActionBtn(
+                                        icon: Icons.fit_screen_outlined,
+                                        tooltip: '适应窗口 (⌘0)',
+                                        onTap: () => widget.viewerController!.triggerZoom(ViewerZoomAction.resetFit),
+                                      ),
+                                      _ViewerActionBtn(
+                                        icon: Icons.zoom_in_rounded,
+                                        tooltip: '放大 (⌘+)',
+                                        onTap: () => widget.viewerController!.triggerZoom(ViewerZoomAction.zoomIn),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                MacosGlassCapsule(
+                                  height: 38,
+                                  children: [
+                                    _ViewerActionBtn(
+                                      icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                                      tooltip: isFav ? '取消收藏 (F)' : '收藏 (F)',
+                                      iconColor: isFav ? const Color(0xFFFF3B30) : palette.primaryText,
+                                      onTap: () async {
+                                        if (isFav) {
+                                          await favourites.removeEntries({entry});
+                                          if (context.mounted) showMacosToast(context, '已取消收藏', icon: Icons.favorite_border_rounded);
+                                        } else {
+                                          await favourites.add({entry});
+                                          if (context.mounted) showMacosToast(context, '已添加到个人收藏', icon: Icons.favorite_rounded);
+                                        }
+                                      },
+                                    ),
+                                    if (!compactActions)
+                                      _ViewerActionBtn(
+                                        icon: Icons.rotate_right_rounded,
+                                        tooltip: '顺时针旋转 90° (R)',
+                                        onTap: () => EntryActionDelegate(entry, entry, widget.collection)
+                                            .onActionSelected(context, EntryAction.rotateCW),
+                                      ),
+                                    if (!compactActions)
+                                      _ViewerActionBtn(
+                                        icon: Icons.drive_file_move_outlined,
+                                        tooltip: '移动到相簿',
+                                        onTap: () => EntryActionDelegate(entry, entry, widget.collection)
+                                            .onActionSelected(context, EntryAction.move),
+                                      ),
+                                    _ViewerActionBtn(
+                                      icon: Icons.info_outline_rounded,
+                                      tooltip: '照片信息 (⌘I)',
+                                      active: widget.showInspector,
+                                      iconColor: widget.showInspector ? Colors.white : palette.accent,
+                                      onTap: widget.onToggleInspector,
+                                    ),
+                                    const MacosCapsuleDivider(),
+                                    if (!compactActions)
+                                      _ViewerActionBtn(
+                                        icon: Icons.folder_open_rounded,
+                                        tooltip: '在访达中显示',
+                                        onTap: () => appService.shareSingle(entry.uri, entry.mimeType),
+                                      ),
+                                    _ViewerActionBtn(
+                                      icon: Icons.delete_outline_rounded,
+                                      tooltip: '移到废纸篓 (⌘⌫)',
+                                      destructive: true,
+                                      onTap: () => EntryActionDelegate(entry, entry, widget.collection)
+                                          .onActionSelected(context, EntryAction.delete),
                                     ),
                                   ],
                                 ),
-                              ),
-                            ),
-
-                            const SizedBox(width: 14),
-
-                            // Right glass action capsule (38pt height, 20.5pt icons)
-                            MacosGlassCapsule(
-                              height: 38,
-                              children: [
-                                _ViewerActionBtn(
-                                  icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                                  tooltip: isFav ? '取消收藏 (F)' : '收藏 (F)',
-                                  iconColor: isFav ? const Color(0xFFFF3B30) : palette.primaryText,
-                                  onTap: () async {
-                                    if (isFav) {
-                                      await favourites.removeEntries({entry});
-                                      if (context.mounted) showMacosToast(context, '已取消收藏', icon: Icons.favorite_border_rounded);
-                                    } else {
-                                      await favourites.add({entry});
-                                      if (context.mounted) showMacosToast(context, '已添加到个人收藏', icon: Icons.favorite_rounded);
-                                    }
-                                  },
-                                ),
-                                _ViewerActionBtn(
-                                  icon: Icons.rotate_right_rounded,
-                                  tooltip: '顺时针旋转 90° (R)',
-                                  onTap: () => EntryActionDelegate(entry, entry, widget.collection)
-                                      .onActionSelected(context, EntryAction.rotateCW),
-                                ),
-                                _ViewerActionBtn(
-                                  icon: Icons.info_outline_rounded,
-                                  tooltip: '照片信息 (I)',
-                                  active: widget.showInspector,
-                                  iconColor: widget.showInspector ? Colors.white : palette.accent,
-                                  onTap: widget.onToggleInspector,
-                                ),
-                                const MacosCapsuleDivider(),
-                                _ViewerActionBtn(
-                                  icon: Icons.folder_open_rounded,
-                                  tooltip: '在访达中显示',
-                                  onTap: () => appService.shareSingle(entry.uri, entry.mimeType),
-                                ),
-                                _ViewerActionBtn(
-                                  icon: Icons.delete_outline_rounded,
-                                  tooltip: '移到废纸篓 (⌘⌫)',
-                                  destructive: true,
-                                  onTap: () => EntryActionDelegate(entry, entry, widget.collection)
-                                      .onActionSelected(context, EntryAction.delete),
-                                ),
                               ],
-                            ),
-                          ],
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -297,7 +340,9 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
 
         // ---- Right hover edge next arrow ----
         if (hasNext)
-          Positioned(
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
             right: widget.showInspector ? 318 : 18,
             top: 86,
             bottom: 96,
@@ -324,7 +369,9 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
 
         // ---- Bottom Floating Thumbnail Filmstrip (60pt Apple Photos style) ----
         if (showFilmstrip)
-          Positioned(
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
             left: 24,
             right: widget.showInspector ? 324 : 24,
             bottom: 18,

@@ -1201,6 +1201,190 @@ void showMacosToast(BuildContext context, String message, {IconData? icon}) {
   });
 }
 
+/// Native macOS frosted input sheet dialog replacing raw Android Material AlertDialog.
+Future<String?> showMacosPromptDialog({
+  required BuildContext context,
+  required String title,
+  String? subtitle,
+  String initialValue = '',
+  String hintText = '',
+  String confirmLabel = '确定',
+  String cancelLabel = '取消',
+}) {
+  return showGeneralDialog<String>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'dismiss',
+    barrierColor: Colors.black.withValues(alpha: 0.28),
+    transitionDuration: const Duration(milliseconds: 150),
+    pageBuilder: (ctx, _, _) => _MacosPromptDialog(
+      title: title,
+      subtitle: subtitle,
+      initialValue: initialValue,
+      hintText: hintText,
+      confirmLabel: confirmLabel,
+      cancelLabel: cancelLabel,
+    ),
+    transitionBuilder: (_, anim, _, child) {
+      final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+class _MacosPromptDialog extends StatefulWidget {
+  final String title;
+  final String? subtitle;
+  final String initialValue;
+  final String hintText;
+  final String confirmLabel;
+  final String cancelLabel;
+
+  const _MacosPromptDialog({
+    required this.title,
+    this.subtitle,
+    required this.initialValue,
+    required this.hintText,
+    required this.confirmLabel,
+    required this.cancelLabel,
+  });
+
+  @override
+  State<_MacosPromptDialog> createState() => _MacosPromptDialogState();
+}
+
+class _MacosPromptDialogState extends State<_MacosPromptDialog> {
+  late final TextEditingController _controller = TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    Navigator.of(context).pop(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MacosPalette.of(context);
+    return Center(
+      child: Material(
+        color: Colors.transparent,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+            child: Container(
+              width: 356,
+              padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+              decoration: BoxDecoration(
+                color: palette.popoverBg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: palette.popoverBorder, width: 0.9),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: palette.isDark ? 0.52 : 0.22),
+                    blurRadius: 34,
+                    offset: const Offset(0, 14),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    widget.title,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.primaryText,
+                    ),
+                  ),
+                  if (widget.subtitle != null) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      widget.subtitle!,
+                      style: TextStyle(fontSize: 13, color: palette.secondaryText, height: 1.35),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.isDark ? const Color(0xFF1C1C21) : Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: TextField(
+                      controller: _controller,
+                      autofocus: true,
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _submit(),
+                      style: TextStyle(fontSize: 14, color: palette.primaryText),
+                      decoration: InputDecoration(
+                        hintText: widget.hintText,
+                        hintStyle: TextStyle(fontSize: 14, color: palette.secondaryText),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide(color: palette.divider, width: 1),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide(color: palette.accent, width: 1.6),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: palette.primaryText,
+                          side: BorderSide(color: palette.divider),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          minimumSize: const Size(0, 32),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: Text(widget.cancelLabel, style: const TextStyle(fontSize: 13.5)),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: palette.accent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                          minimumSize: const Size(0, 32),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                        onPressed: _controller.text.trim().isEmpty ? null : _submit,
+                        child: Text(widget.confirmLabel, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Circular 36pt macOS 26 Photos sidebar toggle button with authentic thin-stroke SF Symbol glyph.
 class MacosSidebarToggleButton extends StatelessWidget {
   final bool collapsed;

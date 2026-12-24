@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -21,6 +22,7 @@ import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/desktop/macos_viewer_chrome.dart';
 import 'package:aves/widgets/desktop/macos_zoom_morph.dart';
 import 'package:aves/widgets/settings/settings_desktop_page.dart';
+import 'package:aves/widgets/viewer/controls/controller.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -604,6 +606,256 @@ void main() {
     await expectZeroWhiteFlash('settled');
 
     extentCtrl.dispose();
+  });
+
+  testWidgets('Dark Mode, 820x540 min-window stress test, Viewer zoom capsule & Frosted Prompt Dialog', (tester) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final source = MediaStoreSource();
+    await source.init(scope: CollectionSource.fullScope);
+    final e1 = _makeEntry(101, '/PxEz/anime_dark_1.png');
+    final e2 = _makeEntry(102, '/PxEz/1.横屏图片/anime_dark_2.png');
+    source.addEntries({e1, e2});
+    final lens = CollectionLens(source: source, filters: const {});
+    final selection = Selection<AvesEntry>(toSelectableItems: (e) => {e});
+    selection.setSelection([e1]);
+    final viewerCtrl = ViewerController();
+    final zoomEvents = <ViewerZoomAction>[];
+    final zoomSub = viewerCtrl.zoomCommands.listen(zoomEvents.add);
+
+    // 1. Dark Mode Gallery + Inspector at 1280x820
+    final darkGalleryKey = GlobalKey();
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<Settings>.value(value: settings),
+          Provider<CollectionSource>.value(value: source),
+          ChangeNotifierProvider<CollectionLens>.value(value: lens),
+          ChangeNotifierProvider<Selection<AvesEntry>>.value(value: selection),
+        ],
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: ThemeData.dark(useMaterial3: true),
+          home: RepaintBoundary(
+            key: darkGalleryKey,
+            child: Scaffold(
+              backgroundColor: const Color(0xFF161618),
+              body: Stack(
+                children: [
+                  Row(
+                    children: [
+                      DesktopSidebar(
+                        width: 242,
+                        collapsed: false,
+                        collection: lens,
+                        onNavigateFilters: (_) {},
+                        onFoldersChanged: () async {},
+                        onOpenSettings: () {},
+                      ),
+                      Container(width: 0.75, color: const Color(0x1EFFFFFF)),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            DesktopTopBar(
+                              collection: lens,
+                              onFoldersChanged: () async {},
+                              onRefresh: () {},
+                              onOpenSettings: () {},
+                              showInspector: true,
+                              canGoBack: true,
+                              onGoBack: () {},
+                              onToggleInspector: () {},
+                            ),
+                            Expanded(
+                              child: Container(
+                                color: const Color(0xFF161618),
+                                padding: const EdgeInsets.all(14),
+                                child: GridView.count(
+                                  crossAxisCount: 4,
+                                  mainAxisSpacing: 3,
+                                  crossAxisSpacing: 3,
+                                  children: List.generate(
+                                    8,
+                                    (i) => Container(
+                                      decoration: BoxDecoration(
+                                        color: Colors.primaries[i % Colors.primaries.length].withValues(alpha: 0.35),
+                                        border: i == 0 ? Border.all(color: const Color(0xFF0A84FF), width: 3) : null,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(width: 0.75, color: const Color(0x1EFFFFFF)),
+                      DesktopInspectorPanel(
+                        entry: e1,
+                        selectedEntries: {e1},
+                        collection: lens,
+                        onClose: () {},
+                      ),
+                    ],
+                  ),
+                  _simulatedTrafficLights(),
+                  Positioned(
+                    left: 242 - 48,
+                    top: 11,
+                    child: MacosSidebarToggleButton(collapsed: false, onPressed: () {}),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await _capturePng(tester, darkGalleryKey, 'verify_v3_dark_gallery.png');
+
+    // 2. Dark Mode Viewer WITH zoom capsule + Move button + Inspector
+    final darkViewerKey = GlobalKey();
+    await tester.pumpWidget(
+      ChangeNotifierProvider<Settings>.value(
+        value: settings,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: ThemeData.dark(useMaterial3: true),
+          home: RepaintBoundary(
+            key: darkViewerKey,
+            child: Scaffold(
+              backgroundColor: Colors.black,
+              body: Stack(
+                children: [
+                  Center(
+                    child: Container(
+                      width: 460,
+                      height: 580,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF283548),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  MacosViewerChrome(
+                    entries: [e1, e2],
+                    index: 0,
+                    entry: e1,
+                    collection: lens,
+                    viewerController: viewerCtrl,
+                    overlayAnimation: kAlwaysCompleteAnimation,
+                    showInspector: true,
+                    onToggleInspector: () {},
+                    onClose: () {},
+                  ),
+                  _simulatedTrafficLights(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await _capturePng(tester, darkViewerKey, 'verify_v3_dark_viewer.png');
+
+    // Tap zoom in / reset / zoom out buttons in viewer toolbar & verify ViewerController emits commands
+    await tester.tap(find.byIcon(Icons.zoom_in_rounded));
+    await tester.tap(find.byIcon(Icons.fit_screen_outlined));
+    await tester.tap(find.byIcon(Icons.zoom_out_rounded));
+    await tester.pump();
+    expect(zoomEvents, [ViewerZoomAction.zoomIn, ViewerZoomAction.resetFit, ViewerZoomAction.zoomOut]);
+
+    // 3. Min-window stress test (820x540) with Inspector OPEN -> ZERO RenderFlex overflow!
+    tester.view.physicalSize = const Size(820, 540);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 4. Dark Mode Settings + Privacy pane (with SSD cache section)
+    tester.view.physicalSize = const Size(1280, 820);
+    final darkSettingsKey = GlobalKey();
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<Settings>.value(value: settings),
+          Provider<CollectionSource>.value(value: source),
+        ],
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: ThemeData.dark(useMaterial3: true),
+          home: RepaintBoundary(
+            key: darkSettingsKey,
+            child: Stack(
+              children: [
+                const SettingsDesktopPage(),
+                _simulatedTrafficLights(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('隐私与回收站'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await _capturePng(tester, darkSettingsKey, 'verify_v3_dark_settings.png');
+
+    // 5. Native Frosted Prompt Dialog test (open, type, submit)
+    String? dialogResult;
+    final dialogKey = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: dialogKey,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData.light(useMaterial3: true),
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              backgroundColor: const Color(0xFFF5F5F7),
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    dialogResult = await showMacosPromptDialog(
+                      context: ctx,
+                      title: '新建相簿',
+                      subtitle: '将在「PxEz」下创建文件夹',
+                      hintText: '输入相簿名称',
+                      confirmLabel: '创建',
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.enterText(find.byType(TextField), '精选立绘');
+    await tester.pump(const Duration(milliseconds: 50));
+    await _capturePng(tester, dialogKey, 'verify_v3_frosted_dialog.png');
+    await tester.tap(find.text('创建'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(dialogResult, '精选立绘');
+
+    unawaited(zoomSub.cancel());
+    viewerCtrl.dispose();
+    lens.dispose();
   });
 }
 

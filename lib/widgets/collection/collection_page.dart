@@ -170,6 +170,12 @@ class _CollectionPageState extends State<CollectionPage> {
       _activeDesktopState = this;
       MacosFolderManager.instance.addListener(_onMacosFoldersChanged);
       MacosFolderManager.instance.init();
+      _subscriptions.add(
+        MacosFolderManager.instance.onExternalFolderChanges.listen((_) {
+          if (!mounted) return;
+          widget.source.init(scope: CollectionSource.fullScope);
+        }),
+      );
       HardwareKeyboard.instance.addHandler(_onGridHardwareKeyEvent);
       _loadSidebarWidth();
       widget.source.stateNotifier.addListener(_maybeWarmMacosThumbCache);
@@ -457,6 +463,18 @@ class _CollectionPageState extends State<CollectionPage> {
       _stepDesktopSelection(-_desktopColumnCount.clamp(1, 20), extend: shift);
       return true;
     }
+    if (key == LogicalKeyboardKey.home && _collection.sortedEntries.isNotEmpty && selection != null) {
+      final first = _collection.sortedEntries.first;
+      selection.setSelection({first});
+      context.read<HighlightInfo>().trackItem(first, animate: true, highlightItem: null);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.end && _collection.sortedEntries.isNotEmpty && selection != null) {
+      final last = _collection.sortedEntries.last;
+      selection.setSelection({last});
+      context.read<HighlightInfo>().trackItem(last, animate: true, highlightItem: null);
+      return true;
+    }
     if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space) {
       _openDesktopSelection();
       return true;
@@ -616,7 +634,100 @@ class _CollectionPageState extends State<CollectionPage> {
     final hasFolders = MacosFolderManager.instance.hasFolders;
     final palette = MacosPalette.of(context);
 
-    return NotificationListener<DraggableScrollbarNotification>(
+    return PlatformMenuBar(
+      menus: [
+        PlatformMenu(
+          label: 'Aves',
+          menus: [
+            PlatformMenuItemGroup(
+              members: [
+                PlatformMenuItem(
+                  label: '偏好设置…',
+                  onSelected: _openSettings,
+                ),
+              ],
+            ),
+            const PlatformMenuItemGroup(
+              members: [
+                PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.hide),
+                PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.hideOtherApplications),
+                PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.showAllApplications),
+              ],
+            ),
+            const PlatformMenuItemGroup(
+              members: [
+                PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.quit),
+              ],
+            ),
+          ],
+        ),
+        PlatformMenu(
+          label: '文件',
+          menus: [
+            PlatformMenuItem(
+              label: '选择图片文件夹…',
+              onSelected: () async {
+                if (await MacosFolderManager.instance.chooseSingleFolder()) {
+                  await _reloadForMacosFolders();
+                }
+              },
+            ),
+            PlatformMenuItem(
+              label: '重新扫描图库',
+              onSelected: () {
+                widget.source.init(scope: CollectionSource.fullScope);
+                showMacosToast(context, '正在重新扫描图库…', icon: Icons.refresh_rounded);
+              },
+            ),
+          ],
+        ),
+        PlatformMenu(
+          label: '显示',
+          menus: [
+            PlatformMenuItem(
+              label: _sidebarCollapsed ? '显示左侧边栏' : '隐藏左侧边栏',
+              onSelected: _toggleSidebar,
+            ),
+            PlatformMenuItem(
+              label: _showInspector ? '隐藏照片信息栏' : '显示照片信息栏',
+              onSelected: () {
+                setState(() {
+                  _showInspector = !_showInspector;
+                  _cachedShowInspector = _showInspector;
+                });
+              },
+            ),
+            PlatformMenuItemGroup(
+              members: [
+                PlatformMenuItem(label: '放大缩略图', onSelected: _zoomInStep),
+                PlatformMenuItem(label: '缩小缩略图', onSelected: _zoomOutStep),
+              ],
+            ),
+            PlatformMenuItemGroup(
+              members: [
+                PlatformMenuItem(
+                  label: settings.themeBrightness == AvesThemeBrightness.light ? '切换到深色外观' : '切换到浅色外观',
+                  onSelected: () {
+                    settings.themeBrightness = settings.themeBrightness == AvesThemeBrightness.light
+                        ? AvesThemeBrightness.dark
+                        : AvesThemeBrightness.light;
+                  },
+                ),
+                const PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.toggleFullScreen),
+              ],
+            ),
+          ],
+        ),
+        const PlatformMenu(
+          label: '窗口',
+          menus: [
+            PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.minimizeWindow),
+            PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.zoomWindow),
+            PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.arrangeWindowsInFront),
+          ],
+        ),
+      ],
+      child: NotificationListener<DraggableScrollbarNotification>(
       onNotification: (notification) {
         _draggableScrollBarEventStreamController.add(notification.event);
         return false;
@@ -812,6 +923,7 @@ class _CollectionPageState extends State<CollectionPage> {
         resizeToAvoidBottomInset: false,
         extendBody: true,
       ),
+    ),
     );
   }
 

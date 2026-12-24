@@ -142,6 +142,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       return;
     }
 
+    MacosFolderManager.instance.suppressWatcherBriefly();
     final source = context.read<CollectionSource>();
     final selection = context.read<Selection<AvesEntry>>();
     final movedOps = <MoveOpEvent>{};
@@ -188,6 +189,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
   }
 
   Future<void> _handleDropToTrash(List<AvesEntry> entries) async {
+    MacosFolderManager.instance.suppressWatcherBriefly();
     final source = context.read<CollectionSource>();
     final selection = context.read<Selection<AvesEntry>>();
     final deletedUris = <String>{};
@@ -478,36 +480,18 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
   }
 
   Future<void> _showCreateAlbumDialog(BuildContext context, {required String parentFolder}) async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
+    final name = await showMacosPromptDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('新建相簿'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('将在「${p.basename(parentFolder)}」下创建文件夹：', style: Theme.of(ctx).textTheme.bodySmall),
-            const SizedBox(height: 10),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: const InputDecoration(hintText: '输入相簿名称', border: OutlineInputBorder()),
-              onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(controller.text.trim()), child: const Text('创建')),
-        ],
-      ),
+      title: '新建相簿',
+      subtitle: '将在「${p.basename(parentFolder)}」下创建文件夹',
+      hintText: '输入相簿名称',
+      confirmLabel: '创建',
     );
-    controller.dispose();
     if (name == null || name.isEmpty || !context.mounted) return;
 
     final newPath = p.join(parentFolder, name);
     try {
+      MacosFolderManager.instance.suppressWatcherBriefly();
       await Directory(newPath).create(recursive: true);
       if (context.mounted) {
         context.read<CollectionSource>().createStoredAlbum(newPath);
@@ -536,28 +520,22 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       case 'new_sub':
         await _showCreateAlbumDialog(context, parentFolder: albumPath);
       case 'rename':
-        final controller = TextEditingController(text: p.basename(albumPath));
-        final newName = await showDialog<String>(
+        final newName = await showMacosPromptDialog(
           context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('重命名相簿'),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: const InputDecoration(border: OutlineInputBorder()),
-              onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
-              FilledButton(onPressed: () => Navigator.of(ctx).pop(controller.text.trim()), child: const Text('确定')),
-            ],
-          ),
+          title: '重命名相簿',
+          subtitle: '修改「${p.basename(albumPath)}」的文件夹名称',
+          initialValue: p.basename(albumPath),
+          hintText: '输入新的相簿名称',
+          confirmLabel: '重命名',
         );
-        controller.dispose();
         if (newName != null && newName.isNotEmpty && newName != p.basename(albumPath)) {
           try {
+            MacosFolderManager.instance.suppressWatcherBriefly();
             await Directory(albumPath).rename(p.join(p.dirname(albumPath), newName));
             await widget.onFoldersChanged();
+            if (context.mounted) {
+              showMacosToast(context, '已重命名为「$newName」', icon: Icons.check_rounded);
+            }
           } catch (_) {}
         }
       case 'finder':
@@ -566,8 +544,12 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
         try {
           final dir = Directory(albumPath);
           if (dir.existsSync() && dir.listSync().isEmpty) {
+            MacosFolderManager.instance.suppressWatcherBriefly();
             await dir.delete();
             await widget.onFoldersChanged();
+            if (context.mounted) {
+              showMacosToast(context, '已删除空相簿', icon: Icons.delete_outline_rounded);
+            }
           } else if (context.mounted) {
             showMacosToast(context, '相簿不为空，无法直接删除', icon: Icons.warning_amber_rounded);
           }

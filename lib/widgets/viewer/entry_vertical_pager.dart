@@ -24,6 +24,7 @@ import 'package:aves/widgets/viewer/entry_horizontal_pager.dart';
 import 'package:aves/widgets/viewer/info/info_page.dart';
 import 'package:aves/widgets/viewer/multipage/conductor.dart';
 import 'package:aves/widgets/viewer/video/conductor.dart';
+import 'package:aves/widgets/viewer/view/conductor.dart';
 import 'package:aves_magnifier/aves_magnifier.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:flutter/gestures.dart';
@@ -127,6 +128,31 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
 
     final key = event.logicalKey;
     final meta = HardwareKeyboard.instance.isMetaPressed;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+
+    // ---- Zoom shortcuts (⌘+ / ⌘- / ⌘0 / ⌘1 and bare + / - / 0) ----
+    if (key == LogicalKeyboardKey.equal ||
+        key == LogicalKeyboardKey.add ||
+        key == LogicalKeyboardKey.numpadAdd ||
+        (meta && event.physicalKey == PhysicalKeyboardKey.equal)) {
+      widget.viewerController.triggerZoom(ViewerZoomAction.zoomIn);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.minus ||
+        key == LogicalKeyboardKey.underscore ||
+        key == LogicalKeyboardKey.numpadSubtract ||
+        (meta && event.physicalKey == PhysicalKeyboardKey.minus)) {
+      widget.viewerController.triggerZoom(ViewerZoomAction.zoomOut);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.digit0 || key == LogicalKeyboardKey.numpad0) {
+      widget.viewerController.triggerZoom(ViewerZoomAction.resetFit);
+      return true;
+    }
+    if (meta && (key == LogicalKeyboardKey.digit1 || key == LogicalKeyboardKey.numpad1)) {
+      widget.viewerController.triggerZoom(ViewerZoomAction.actualSize);
+      return true;
+    }
 
     if (key == LogicalKeyboardKey.arrowLeft) {
       _goToHorizontalPage(-1, animate: false, isRepeat: isRepeat);
@@ -136,11 +162,19 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
       _goToHorizontalPage(1, animate: false, isRepeat: isRepeat);
       return true;
     }
+    if (key == LogicalKeyboardKey.home && !isRepeat && hasCollection) {
+      _goToHorizontalPageByAbsoluteIndex(0);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.end && !isRepeat && hasCollection && collection!.entryCount > 0) {
+      _goToHorizontalPageByAbsoluteIndex(collection!.entryCount - 1);
+      return true;
+    }
     if (key == LogicalKeyboardKey.escape) {
       Navigator.maybeOf(context)?.pop<AvesEntry?>(entry);
       return true;
     }
-    if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyI) {
+    if (key == LogicalKeyboardKey.keyI) {
       ShowInfoPageNotification().dispatch(context);
       return true;
     }
@@ -149,7 +183,7 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
       return true;
     }
     if (key == LogicalKeyboardKey.keyR && !meta) {
-      _onEntryActionIntent(EntryAction.rotateCW);
+      _onEntryActionIntent(shift ? EntryAction.rotateCCW : EntryAction.rotateCW);
       return true;
     }
     if (key == LogicalKeyboardKey.delete || (meta && key == LogicalKeyboardKey.backspace)) {
@@ -166,6 +200,13 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
       return true;
     }
     return false;
+  }
+
+  void _goToHorizontalPageByAbsoluteIndex(int index) {
+    if (!horizontalPager.hasClients || collection == null || collection!.entryCount == 0) return;
+    final target = index.clamp(0, collection!.entryCount - 1);
+    _pendingHorizontalPage = target;
+    horizontalPager.jumpToPage(target);
   }
 
   void _registerWidget(ViewerVerticalPageView widget) {
@@ -324,36 +365,10 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
         );
       }
 
-      // handle mouse wheel & hover prev/next arrows (back button is rendered above blur overlay in EntryViewerStack)
+      // handle mouse wheel (hover prev/next arrows & back pill are rendered cleanly by MacosViewerChrome on macOS)
       child = Listener(
         onPointerSignal: _onPointerSignal,
-        child: Platform.isMacOS && hasCollection
-            ? Stack(
-                children: [
-                  child,
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 16),
-                      child: _DesktopViewerNavButton(
-                        icon: Icons.chevron_left_rounded,
-                        onPressed: () => _goToHorizontalPage(-1, animate: false),
-                      ),
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 16),
-                      child: _DesktopViewerNavButton(
-                        icon: Icons.chevron_right_rounded,
-                        onPressed: () => _goToHorizontalPage(1, animate: false),
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            : child,
+        child: child,
       );
 
       return FocusableActionDetector(
@@ -399,10 +414,33 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
 
   DateTime _lastWheelNav = DateTime.fromMillisecondsSinceEpoch(0);
 
+  bool _isCurrentEntryZoomedIn() {
+    final current = entry;
+    if (current == null) return false;
+    final ctrl = context.read<ViewStateConductor>().getController(current);
+    final vs = ctrl?.viewState;
+    final scale = vs?.scale;
+    final vp = vs?.viewportSize;
+    final content = vs?.contentSize;
+    if (scale == null || vp == null || content == null || vp.isEmpty || content.isEmpty) return false;
+    final fitScale = min(vp.width / content.width, vp.height / content.height);
+    return scale > fitScale * 1.04;
+  }
+
   void _onPointerSignal(PointerSignalEvent event) {
     // use the resolver so that the pager scrollable does not handle the pointer
     GestureBinding.instance.pointerSignalResolver.register(event, (event) {
       if (event is PointerScrollEvent) {
+        if (Platform.isMacOS && HardwareKeyboard.instance.isMetaPressed) {
+          final dy = event.scrollDelta.dy;
+          if (dy.abs() >= 4) {
+            widget.viewerController.triggerZoom(dy < 0 ? ViewerZoomAction.zoomIn : ViewerZoomAction.zoomOut);
+          }
+          return;
+        }
+        // Do not accidentally flip photos while zoomed into an illustration
+        if (Platform.isMacOS && _isCurrentEntryZoomedIn()) return;
+
         final now = DateTime.now();
         if (now.difference(_lastWheelNav).inMilliseconds < 180) return;
         final delta = event.scrollDelta.dy.abs() >= event.scrollDelta.dx.abs() ? event.scrollDelta.dy : event.scrollDelta.dx;
@@ -565,51 +603,5 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
         }
       }
     }
-  }
-}
-
-class _DesktopViewerNavButton extends StatefulWidget {
-  final IconData icon;
-  final VoidCallback onPressed;
-
-  const _DesktopViewerNavButton({
-    required this.icon,
-    required this.onPressed,
-  });
-
-  @override
-  State<_DesktopViewerNavButton> createState() => _DesktopViewerNavButtonState();
-}
-
-class _DesktopViewerNavButtonState extends State<_DesktopViewerNavButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedOpacity(
-        opacity: _hovered ? 0.92 : 0.28,
-        duration: const Duration(milliseconds: 160),
-        child: Material(
-          color: Colors.black54,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: widget.onPressed,
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Icon(
-                widget.icon,
-                color: Colors.white,
-                size: 28,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

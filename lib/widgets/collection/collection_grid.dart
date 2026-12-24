@@ -398,6 +398,8 @@ class const _CollectionSectionedContent({
 class _CollectionSectionedContentState extends State<_CollectionSectionedContent> {
   final ValueNotifier<double> _appBarHeightNotifier = ValueNotifier(0);
   final GlobalKey _scrollableKey = GlobalKey(debugLabel: 'thumbnail-collection-scrollable');
+  TileExtentController? _attachedExtentController;
+  (AvesEntry, double)? _pendingZoomAnchor;
 
   CollectionLens get collection => widget.collection;
 
@@ -412,9 +414,87 @@ class _CollectionSectionedContentState extends State<_CollectionSectionedContent
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (Platform.isMacOS) {
+      final extentCtrl = context.read<TileExtentController>();
+      if (!identical(_attachedExtentController, extentCtrl)) {
+        _attachedExtentController?.removeBeforeZoomListener(_captureZoomAnchor);
+        _attachedExtentController = extentCtrl;
+        extentCtrl.addBeforeZoomListener(_captureZoomAnchor);
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    _attachedExtentController?.removeBeforeZoomListener(_captureZoomAnchor);
+    _attachedExtentController = null;
     _appBarHeightNotifier.dispose();
     super.dispose();
+  }
+
+  /// Preserves the currently focused/visible photo at its exact viewport height across
+  /// ⌘+ / ⌘- / Zoom Slider / Trackpad Pinch column density changes (just like Apple Photos).
+  void _captureZoomAnchor() {
+    if (!mounted || !scrollController.hasClients) return;
+    final offset = scrollController.offset;
+    if (offset <= 2.0) {
+      _pendingZoomAnchor = null;
+      return;
+    }
+
+    final layout = context.read<SectionedListLayout<AvesEntry>>();
+    final viewportHeight = scrollController.position.viewportDimension;
+    AvesEntry? anchor;
+    double relativeY = 0;
+
+    // 1. Prefer keeping the user's selected photo anchored if it's currently visible on screen
+    final selection = context.read<Selection<AvesEntry>?>();
+    final selected = selection?.selectedItems.lastOrNull;
+    if (selected != null) {
+      final rect = layout.getTileRect(selected);
+      if (rect != null && rect.bottom > offset && rect.top < offset + viewportHeight) {
+        anchor = selected;
+        relativeY = rect.top - offset;
+      }
+    }
+
+    // 2. Otherwise anchor the top-left visible photo in the viewport (skipping section headers)
+    if (anchor == null) {
+      for (final dy in const [28.0, 84.0, 150.0, 220.0]) {
+        final probe = layout.getItemAt(Offset(32, offset + dy));
+        if (probe != null) {
+          final rect = layout.getTileRect(probe);
+          if (rect != null) {
+            anchor = probe;
+            relativeY = rect.top - offset;
+            break;
+          }
+        }
+      }
+    }
+
+    if (anchor == null) return;
+    final hadPending = _pendingZoomAnchor != null;
+    _pendingZoomAnchor = (anchor, relativeY);
+    if (!hadPending) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _restoreZoomAnchor());
+    }
+  }
+
+  void _restoreZoomAnchor() {
+    final pending = _pendingZoomAnchor;
+    _pendingZoomAnchor = null;
+    if (pending == null || !mounted || !scrollController.hasClients) return;
+    final (entry, relativeY) = pending;
+    final newLayout = context.read<SectionedListLayout<AvesEntry>>();
+    final newRect = newLayout.getTileRect(entry);
+    if (newRect == null) return;
+    final target = (newRect.top - relativeY).clamp(0.0, scrollController.position.maxScrollExtent);
+    if ((target - scrollController.offset).abs() >= 1.0) {
+      scrollController.jumpTo(target);
+    }
   }
 
   @override

@@ -23,6 +23,11 @@ class TileExtentController({
   double userPreferredExtent = _defaultExtent;
   Size _viewportSize = Size.zero;
   final Set<StreamSubscription> _subscriptions = {};
+  final Set<VoidCallback> _beforeZoomListeners = {};
+
+  void addBeforeZoomListener(VoidCallback listener) => _beforeZoomListeners.add(listener);
+
+  void removeBeforeZoomListener(VoidCallback listener) => _beforeZoomListeners.remove(listener);
 
   /// Optional macOS GPU zoom-morph hook invoked SYNCHRONOUSLY right before
   /// [extentNotifier] jumps to a new column extent, allowing a zero-copy GPU
@@ -53,6 +58,7 @@ class TileExtentController({
 
   void dispose() {
     onBeforeExtentZoom = null;
+    _beforeZoomListeners.clear();
     if (kFlutterMemoryAllocationsEnabled) {
       LeakTracking.dispatchObjectDisposed(object: this);
     }
@@ -115,6 +121,9 @@ class TileExtentController({
     final oldExtent = extentNotifier.value;
     if ((oldExtent - newExtent).abs() >= 0.5) {
       if (Platform.isMacOS && fromUserZoom && oldExtent > 0) {
+        for (final listener in List<VoidCallback>.of(_beforeZoomListeners)) {
+          listener();
+        }
         onBeforeExtentZoom?.call(oldExtent, newExtent);
       }
       extentNotifier.value = newExtent;

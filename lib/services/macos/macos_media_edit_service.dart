@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/entry/extensions/keys.dart';
 import 'package:aves/services/common/image_op_events.dart';
+import 'package:aves/services/macos/macos_folder_manager.dart';
 import 'package:aves/services/macos/macos_image_header.dart';
 import 'package:aves/services/macos/macos_metadata_service.dart';
 import 'package:aves/services/media/enums.dart';
@@ -27,6 +28,7 @@ class MacosMediaEditService implements MediaEditService {
     String? opId,
     required Iterable<AvesEntry> entries,
   }) async* {
+    MacosFolderManager.instance.suppressWatcherBriefly();
     for (final entry in entries) {
       if (opId != null && _cancelledOps.contains(opId)) break;
       final path = entry.path ?? macosUriToPath(entry.uri);
@@ -59,6 +61,7 @@ class MacosMediaEditService implements MediaEditService {
     required bool copy,
     required NameConflictStrategy nameConflictStrategy,
   }) async* {
+    MacosFolderManager.instance.suppressWatcherBriefly();
     for (final mapEntry in entriesByDestination.entries) {
       final destDir = mapEntry.key;
       await Directory(destDir).create(recursive: true);
@@ -141,6 +144,7 @@ class MacosMediaEditService implements MediaEditService {
     String? opId,
     required Map<AvesEntry, String> entriesToNewName,
   }) async* {
+    MacosFolderManager.instance.suppressWatcherBriefly();
     for (final pair in entriesToNewName.entries) {
       if (opId != null && _cancelledOps.contains(opId)) break;
       final entry = pair.key;
