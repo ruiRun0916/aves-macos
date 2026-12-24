@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aves/model/filters/mime.dart';
 import 'package:aves/model/settings/settings.dart';
@@ -45,7 +46,7 @@ class VideoSection({
       SettingsTileVideoPlayback(),
       if (!settings.useTvLayout) SettingsTileVideoControls(),
       SettingsTileVideoSubtitleTheme(),
-      if (!settings.useTvLayout) SettingsTileVideoThumbnailMethods(),
+      if (!settings.useTvLayout && !Platform.isMacOS) SettingsTileVideoThumbnailMethods(),
     ];
   }
 }

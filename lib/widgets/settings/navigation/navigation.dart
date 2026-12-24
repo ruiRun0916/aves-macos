@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aves/model/filters/filters.dart';
 import 'package:aves/model/settings/settings.dart';
@@ -37,10 +38,10 @@ class NavigationSection extends SettingsSection {
   @override
   Future<List<SettingsTile>> tiles(BuildContext context) => Future.value([
     SettingsTileNavigationHomePage(),
-    if (!settings.useTvLayout) SettingsTileNavigationKeepScreenOn(),
-    if (!settings.useTvLayout) SettingsTileNavigationDoubleBackExit(),
-    SettingsTileNavigationDrawer(),
-    if (!settings.useTvLayout) SettingsTileNavigationBottomActions(),
+    if (!settings.useTvLayout && !Platform.isMacOS) SettingsTileNavigationKeepScreenOn(),
+    if (!settings.useTvLayout && !Platform.isMacOS) SettingsTileNavigationDoubleBackExit(),
+    if (!Platform.isMacOS) SettingsTileNavigationDrawer(),
+    if (!settings.useTvLayout && !Platform.isMacOS) SettingsTileNavigationBottomActions(),
     if (!settings.useTvLayout) SettingsTileNavigationConfirmationDialog(),
   ]);
 }

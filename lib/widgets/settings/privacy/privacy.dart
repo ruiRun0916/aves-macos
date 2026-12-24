@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/model/source/collection_source.dart';
@@ -38,12 +39,12 @@ class PrivacySection extends SettingsSection {
   @override
   Future<List<SettingsTile>> tiles(BuildContext context) async {
     return [
-      SettingsTilePermissions(),
+      if (!Platform.isMacOS) SettingsTilePermissions(),
       SettingsTilePrivacyHiddenItems(),
-      if (!settings.useTvLayout) SettingsTilePrivacyStorageAccess(),
+      if (!settings.useTvLayout && !Platform.isMacOS) SettingsTilePrivacyStorageAccess(),
       if (!settings.useTvLayout) SettingsTilePrivacyEnableBin(),
       SettingsTilePrivacySaveSearchHistory(),
-      if (!settings.useTvLayout) SettingsTilePrivacyAutoExportSettings(),
+      if (!settings.useTvLayout && !Platform.isMacOS) SettingsTilePrivacyAutoExportSettings(),
     ];
   }
 }

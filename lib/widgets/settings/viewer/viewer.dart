@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/services/common/services.dart';
@@ -37,9 +38,9 @@ class ViewerSection extends SettingsSection {
       if (!settings.useTvLayout) SettingsTileViewerQuickActions(),
       SettingsTileViewerOverlay(),
       SettingsTileViewerSlideshow(),
-      if (!settings.useTvLayout) SettingsTileViewerGestureSideTapNext(),
-      if (!settings.useTvLayout && isCutoutAware) SettingsTileViewerUseCutout(),
-      SettingsTileViewerMotionPhotoAutoPlay(),
+      if (!settings.useTvLayout && !Platform.isMacOS) SettingsTileViewerGestureSideTapNext(),
+      if (!settings.useTvLayout && isCutoutAware && !Platform.isMacOS) SettingsTileViewerUseCutout(),
+      if (!Platform.isMacOS) SettingsTileViewerMotionPhotoAutoPlay(),
       SettingsTileViewerImageBackground(),
     ];
   }

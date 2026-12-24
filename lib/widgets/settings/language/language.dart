@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aves/locale/aves_locale.dart';
 import 'package:aves/model/settings/enums/coordinate_format.dart';
@@ -34,7 +35,7 @@ class LanguageSection extends SettingsSection {
   Future<List<SettingsTile>> tiles(BuildContext context) => Future.value([
     SettingsTileLanguageLocale(),
     SettingsTileLanguageCalendar(),
-    SettingsTileLanguageCoordinateFormat(),
+    if (!Platform.isMacOS) SettingsTileLanguageCoordinateFormat(),
     SettingsTileLanguageUnitSystem(),
     SettingsTileLanguageNumerals(),
   ]);

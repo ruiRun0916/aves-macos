@@ -120,7 +120,8 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
 
   bool _onHardwareKeyEvent(KeyEvent event) {
     if (!mounted) return false;
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    final isRepeat = event is KeyRepeatEvent;
+    if (event is! KeyDownEvent && !isRepeat) return false;
     if (ModalRoute.of(context)?.isCurrent != true) return false;
     if (_isTypingInTextField()) return false;
 
@@ -128,11 +129,11 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
     final meta = HardwareKeyboard.instance.isMetaPressed;
 
     if (key == LogicalKeyboardKey.arrowLeft) {
-      _goToHorizontalPage(-1, animate: true);
+      _goToHorizontalPage(-1, animate: false, isRepeat: isRepeat);
       return true;
     }
     if (key == LogicalKeyboardKey.arrowRight) {
-      _goToHorizontalPage(1, animate: true);
+      _goToHorizontalPage(1, animate: false, isRepeat: isRepeat);
       return true;
     }
     if (key == LogicalKeyboardKey.escape) {
@@ -309,33 +310,43 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
         );
       }
 
-      // handle mouse wheel to jump to previous/next item
+      // handle mouse wheel & always-accessible macOS back / prev / next chrome
       child = Listener(
         onPointerSignal: _onPointerSignal,
-        child: Platform.isMacOS && hasCollection
+        child: Platform.isMacOS
             ? Stack(
                 children: [
                   child,
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 16),
-                      child: _DesktopViewerNavButton(
-                        icon: Icons.chevron_left_rounded,
-                        onPressed: () => _goToHorizontalPage(-1, animate: true),
-                      ),
+                  // Top-left clickable Back/Exit button (always accessible on macOS)
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    child: _DesktopViewerBackButton(
+                      onPressed: () => Navigator.maybeOf(context)?.pop(),
                     ),
                   ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 16),
-                      child: _DesktopViewerNavButton(
-                        icon: Icons.chevron_right_rounded,
-                        onPressed: () => _goToHorizontalPage(1, animate: true),
+                  if (hasCollection) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 16),
+                        child: _DesktopViewerNavButton(
+                          icon: Icons.chevron_left_rounded,
+                          onPressed: () => _goToHorizontalPage(-1, animate: false),
+                        ),
                       ),
                     ),
-                  ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 16),
+                        child: _DesktopViewerNavButton(
+                          icon: Icons.chevron_right_rounded,
+                          onPressed: () => _goToHorizontalPage(1, animate: false),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               )
             : child,
@@ -345,8 +356,8 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
         autofocus: true,
         shortcuts: shortcuts,
         actions: {
-          ShowPreviousIntent: CallbackAction<Intent>(onInvoke: (intent) => _goToHorizontalPage(-1, animate: Platform.isMacOS)),
-          ShowNextIntent: CallbackAction<Intent>(onInvoke: (intent) => _goToHorizontalPage(1, animate: Platform.isMacOS)),
+          ShowPreviousIntent: CallbackAction<Intent>(onInvoke: (intent) => _goToHorizontalPage(-1, animate: false)),
+          ShowNextIntent: CallbackAction<Intent>(onInvoke: (intent) => _goToHorizontalPage(1, animate: false)),
           LeaveIntent: CallbackAction<Intent>(onInvoke: (intent) => Navigator.maybeOf(context)?.pop()),
           ShowInfoIntent: CallbackAction<Intent>(onInvoke: (intent) => ShowInfoPageNotification().dispatch(context)),
           TvShowLessInfoIntent: CallbackAction<Intent>(onInvoke: (intent) => TvShowLessInfoNotification().dispatch(context)),
@@ -415,25 +426,42 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
     }
   }
 
-  void _goToHorizontalPage(int delta, {required bool animate}) {
+  int? _pendingHorizontalPage;
+  DateTime _lastNavAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _goToHorizontalPage(int delta, {required bool animate, bool isRepeat = false}) {
     if (!horizontalPager.hasClients) return;
 
-    final page = horizontalPager.page?.round();
     final _collection = collection;
-    if (page != null && _collection != null) {
-      var target = page + delta;
-      if (!widget.viewerController.repeat) {
-        target = target.clamp(0, _collection.entryCount - 1);
-      }
-      if (animate) {
-        horizontalPager.animateToPage(
-          target,
-          duration: ADurations.viewerHorizontalPageAnimation,
-          curve: Curves.easeInOutCubic,
-        );
-      } else {
-        horizontalPager.jumpToPage(target);
-      }
+    if (_collection == null || _collection.entryCount == 0) return;
+
+    final now = DateTime.now();
+    final elapsedMs = now.difference(_lastNavAt).inMilliseconds;
+    _lastNavAt = now;
+
+    // On rapid key repeats or fast taps, track logical page so PageController never drops or re-animates steps
+    final currentPage = (isRepeat || elapsedMs < 240)
+        ? (_pendingHorizontalPage ?? horizontalPager.page?.round() ?? 0)
+        : (horizontalPager.page?.round() ?? 0);
+
+    var target = currentPage + delta;
+    if (!widget.viewerController.repeat) {
+      target = target.clamp(0, _collection.entryCount - 1);
+    } else if (target < 0) {
+      target = _collection.entryCount - 1;
+    } else if (target >= _collection.entryCount) {
+      target = 0;
+    }
+
+    _pendingHorizontalPage = target;
+    if (animate && !isRepeat && elapsedMs >= 240) {
+      horizontalPager.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      horizontalPager.jumpToPage(target);
     }
   }
 
@@ -533,6 +561,63 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
         }
       }
     }
+  }
+}
+
+class _DesktopViewerBackButton extends StatefulWidget {
+  final VoidCallback onPressed;
+
+  const _DesktopViewerBackButton({required this.onPressed});
+
+  @override
+  State<_DesktopViewerBackButton> createState() => _DesktopViewerBackButtonState();
+}
+
+class _DesktopViewerBackButtonState extends State<_DesktopViewerBackButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Tooltip(
+        message: '返回图库 (Esc / Space)',
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          decoration: BoxDecoration(
+            color: _hovered ? Colors.black.withValues(alpha: 0.82) : Colors.black.withValues(alpha: 0.50),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: _hovered ? 0.35 : 0.16),
+              width: 1,
+            ),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: widget.onPressed,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.arrow_back_rounded, color: Colors.white, size: 18),
+                    SizedBox(width: 4),
+                    Text(
+                      '返回',
+                      style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

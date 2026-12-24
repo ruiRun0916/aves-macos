@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/theme/durations.dart';
 import 'package:aves/widgets/common/extensions/media_query.dart';
@@ -7,6 +9,7 @@ import 'package:aves/widgets/settings/language/language.dart';
 import 'package:aves/widgets/settings/navigation/navigation.dart';
 import 'package:aves/widgets/settings/privacy/privacy.dart';
 import 'package:aves/widgets/settings/settings_definition.dart';
+import 'package:aves/widgets/settings/settings_desktop_page.dart';
 import 'package:aves/widgets/settings/settings_mobile_page.dart';
 import 'package:aves/widgets/settings/settings_tv_page.dart';
 import 'package:aves/widgets/settings/thumbnails/thumbnails.dart';
@@ -37,6 +40,8 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     if (settings.useTvLayout) {
       return const SettingsTvPage();
+    } else if (Platform.isMacOS) {
+      return const SettingsDesktopPage();
     } else {
       return const SettingsMobilePage();
     }

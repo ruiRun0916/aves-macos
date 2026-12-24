@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aves/model/device.dart';
 import 'package:aves/model/settings/settings.dart';
@@ -33,11 +34,11 @@ class DisplaySection extends SettingsSection {
   Future<List<SettingsTile>> tiles(BuildContext context) => Future.value([
     if (!settings.useTvLayout) SettingsTileDisplayThemeBrightness(),
     SettingsTileDisplayThemeColorMode(),
-    if (device.isDynamicColorAvailable) SettingsTileDisplayEnableDynamicColor(),
+    if (device.isDynamicColorAvailable && !Platform.isMacOS) SettingsTileDisplayEnableDynamicColor(),
     SettingsTileDisplayEnableBlurEffect(),
-    if (!settings.useTvLayout) SettingsTileDisplayMaxBrightness(),
-    if (!settings.useTvLayout) SettingsTileDisplayRefreshRateMode(),
-    if (!device.isTelevision) SettingsTileDisplayForceTvLayout(),
+    if (!settings.useTvLayout && !Platform.isMacOS) SettingsTileDisplayMaxBrightness(),
+    if (!settings.useTvLayout && !Platform.isMacOS) SettingsTileDisplayRefreshRateMode(),
+    if (!device.isTelevision && !Platform.isMacOS) SettingsTileDisplayForceTvLayout(),
   ]);
 }
 

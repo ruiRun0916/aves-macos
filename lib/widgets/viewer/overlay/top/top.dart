@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/entry/extensions/multipage.dart';
 import 'package:aves/model/settings/settings.dart';
@@ -100,7 +102,7 @@ class const ViewerTopOverlay({
                     child: SafeArea(
                       bottom: false,
                       minimum: EdgeInsets.only(
-                        left: viewInsetsPadding.left,
+                        left: viewInsetsPadding.left + (Platform.isMacOS ? 76 : 0),
                         top: viewInsetsPadding.top,
                         right: viewInsetsPadding.right,
                       ),

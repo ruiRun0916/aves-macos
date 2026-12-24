@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/theme/colors.dart';
@@ -29,7 +30,7 @@ class AccessibilitySection extends SettingsSection {
 
   @override
   Future<List<SettingsTile>> tiles(BuildContext context) => Future.value([
-    if (!settings.useTvLayout) SettingsTileAccessibilityShowPinchGestureAlternatives(),
+    if (!settings.useTvLayout && !Platform.isMacOS) SettingsTileAccessibilityShowPinchGestureAlternatives(),
     SettingsTileAccessibilityAnimations(),
     SettingsTileAccessibilityTimeToTakeAction(),
   ]);
