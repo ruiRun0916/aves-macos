@@ -15,10 +15,12 @@ import 'package:aves/widgets/common/grid/scaling.dart';
 import 'package:aves/widgets/common/providers/viewer_entry_provider.dart';
 import 'package:aves/widgets/common/thumbnail/decorated.dart';
 import 'package:aves/widgets/common/thumbnail/notifications.dart';
+import 'package:aves/widgets/desktop/macos_drag_controller.dart';
 import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/viewer/action/entry_action_delegate.dart';
 import 'package:aves/widgets/viewer/hero.dart';
 import 'package:aves_model/aves_model.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -98,11 +100,13 @@ class const InteractiveTile({
       final isSelected = context.select<Selection<AvesEntry>, bool>((s) => s.isSelected({entry}));
       final draggedEntries = (isSelecting && isSelected) ? context.read<Selection<AvesEntry>>().selectedItems.toList() : [entry];
 
-      child = MacosDraggable<List<AvesEntry>>(
-        data: draggedEntries,
-        maxSimultaneousDrags: 1,
-        feedback: MacosDragFeedback(entries: draggedEntries),
-        childWhenDragging: Opacity(opacity: 0.35, child: child),
+      child = Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (details) {
+          if (details.kind != PointerDeviceKind.mouse || details.buttons != kPrimaryButton) return;
+          if (HardwareKeyboard.instance.isShiftPressed) return;
+          MacosDesktopDragController.instance.armDrag(draggedEntries, details.position);
+        },
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(

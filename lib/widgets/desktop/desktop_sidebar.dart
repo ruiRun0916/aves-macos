@@ -18,10 +18,13 @@ import 'package:aves/services/common/services.dart';
 import 'package:aves/services/macos/macos_folder_manager.dart';
 import 'package:aves/services/media/enums.dart';
 import 'package:aves/widgets/collection/collection_page.dart';
+import 'package:aves/widgets/desktop/macos_drag_controller.dart';
 import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/settings/settings_page.dart';
 import 'package:aves/widgets/stats/stats_page.dart';
 import 'package:aves_model/aves_model.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -45,23 +48,76 @@ class DesktopSidebar extends StatefulWidget {
 
 class _DesktopSidebarState extends State<DesktopSidebar> {
   final MacosFolderManager _folderManager = MacosFolderManager.instance;
+  final List<_DropZoneState> _dropZones = [];
 
   @override
   void initState() {
     super.initState();
     _folderManager.addListener(_onChanged);
     _folderManager.init();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _registerDropZones();
+      MacosDesktopDragController.instance.setOnMoveCompleted(_onExternalMoveCompleted);
+    });
   }
 
   @override
   void dispose() {
     _folderManager.removeListener(_onChanged);
+    for (final zone in _dropZones) {
+      MacosDesktopDragController.instance.unregisterDropZone(zone.code);
+    }
+    _dropZones.clear();
     super.dispose();
   }
 
   void _onChanged() {
     if (mounted) setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) => _registerDropZones());
   }
+
+  void _onExternalMoveCompleted() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  /// Registers the current screen rectangles of every drop target (albums,
+  /// favourites, trash) with the pointer-level drag controller so drops work
+  /// even when Flutter's gesture arena is bypassed.
+  void _registerDropZones() {
+    if (!mounted) return;
+    final controller = MacosDesktopDragController.instance;
+    for (final zone in _dropZones) {
+      controller.unregisterDropZone(zone.code);
+    }
+    _dropZones.clear();
+
+    final source = context.read<CollectionSource>();
+    void add(String code, Future<void> Function(List<AvesEntry>, bool) handler) {
+      final ctx = zoneKeys[code]?.currentContext;
+      if (ctx == null) return;
+      final box = ctx.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) return;
+      final rect = Rect.fromPoints(box.localToGlobal(Offset.zero), box.localToGlobal(box.size.bottomRight(Offset.zero)));
+      controller.registerDropZone(
+        code: code,
+        state: this,
+        rect: rect,
+        handler: handler,
+      );
+      _dropZones.add(_DropZoneState(code: code, rect: rect));
+    }
+
+    add('favourites', (entries, _) => _handleDropToFavourites(entries));
+    if (settings.enableBin) {
+      add('trash', (entries, _) => _handleDropToTrash(entries));
+    }
+    for (final album in source.rawAlbums) {
+      add('album:$album', (entries, copy) => _handleDropToAlbum(album, entries, copy: copy));
+    }
+  }
+
+  final Map<String, GlobalKey> zoneKeys = {};
 
   void _navigateToFilters(Set<CollectionFilter> filters) {
     final source = context.read<CollectionSource>();
@@ -78,14 +134,13 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
     return active.length == 1 && active.contains(filter);
   }
 
-  Future<void> _handleDropToAlbum(BuildContext context, String albumPath, List<AvesEntry> entries) async {
+  Future<void> _handleDropToAlbum(String albumPath, List<AvesEntry> entries, {required bool copy}) async {
     final toMove = entries.where((e) => e.directory != albumPath).toList();
     if (toMove.isEmpty) {
       showMacosToast(context, '图片已在「${p.basename(albumPath)}」中', icon: Icons.info_outline_rounded);
       return;
     }
 
-    final copy = HardwareKeyboard.instance.isAltPressed;
     final source = context.read<CollectionSource>();
     final selection = context.read<Selection<AvesEntry>>();
     final movedOps = <MoveOpEvent>{};
@@ -117,17 +172,18 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
           icon: Icons.drive_file_move_rounded,
         );
       }
+      widget.onFoldersChanged();
     }
   }
 
-  Future<void> _handleDropToFavourites(BuildContext context, List<AvesEntry> entries) async {
+  Future<void> _handleDropToFavourites(List<AvesEntry> entries) async {
     await favourites.add(entries.toSet());
     if (context.mounted) {
       showMacosToast(context, '已收藏 ${entries.length} 张图片', icon: Icons.favorite_rounded);
     }
   }
 
-  Future<void> _handleDropToTrash(BuildContext context, List<AvesEntry> entries) async {
+  Future<void> _handleDropToTrash(List<AvesEntry> entries) async {
     final source = context.read<CollectionSource>();
     final selection = context.read<Selection<AvesEntry>>();
     final deletedUris = <String>{};
@@ -246,22 +302,15 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
                   selected: _isFilterActive(null),
                   onTap: () => _navigateToFilters({}),
                 ),
-                DragTarget<List<AvesEntry>>(
-                  onWillAcceptWithDetails: (details) => details.data.isNotEmpty,
-                  onAcceptWithDetails: (details) => _handleDropToFavourites(context, details.data),
-                  builder: (context, candidateData, _) {
-                    final isDropTarget = candidateData.isNotEmpty;
-                    return _SidebarNavItem(
-                      icon: Icons.favorite_rounded,
-                      iconColor: const Color(0xFFFF375F),
-                      label: '收藏',
-                      count: favourites.count,
-                      selected: _isFilterActive(FavouriteFilter.instance),
-                      dropHighlighted: isDropTarget,
-                      dropBadge: isDropTarget ? '收藏' : null,
-                      onTap: () => _navigateToFilters({FavouriteFilter.instance}),
-                    );
-                  },
+                _SidebarNavItem(
+                  dropKey: 'favourites',
+                  zoneKeys: zoneKeys,
+                  icon: Icons.favorite_rounded,
+                  iconColor: const Color(0xFFFF375F),
+                  label: '收藏',
+                  count: favourites.count,
+                  selected: _isFilterActive(FavouriteFilter.instance),
+                  onTap: () => _navigateToFilters({FavouriteFilter.instance}),
                 ),
                 _SidebarNavItem(
                   icon: Icons.gif_box_outlined,
@@ -278,22 +327,15 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
                   onTap: () => _navigateToFilters({MimeFilter.video}),
                 ),
                 if (settings.enableBin)
-                  DragTarget<List<AvesEntry>>(
-                    onWillAcceptWithDetails: (details) => details.data.isNotEmpty,
-                    onAcceptWithDetails: (details) => _handleDropToTrash(context, details.data),
-                    builder: (context, candidateData, _) {
-                      final isDropTarget = candidateData.isNotEmpty;
-                      return _SidebarNavItem(
-                        icon: Icons.delete_outline_rounded,
-                        label: '回收站',
-                        count: source.trashedEntries.length,
-                        selected: _isFilterActive(TrashFilter.instance),
-                        dropHighlighted: isDropTarget,
-                        dropColor: palette.destructive,
-                        dropBadge: isDropTarget ? '删除' : null,
-                        onTap: () => _navigateToFilters({TrashFilter.instance}),
-                      );
-                    },
+                  _SidebarNavItem(
+                    dropKey: 'trash',
+                    zoneKeys: zoneKeys,
+                    icon: Icons.delete_outline_rounded,
+                    label: '回收站',
+                    count: source.trashedEntries.length,
+                    selected: _isFilterActive(TrashFilter.instance),
+                    dropColor: palette.destructive,
+                    onTap: () => _navigateToFilters({TrashFilter.instance}),
                   ),
 
                 if (folders.isNotEmpty) ...[
@@ -331,26 +373,16 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
                     ),
                   ...albums.map((album) {
                     final filter = StoredAlbumFilter(album, source.getStoredAlbumDisplayName(context, album));
-                    return DragTarget<List<AvesEntry>>(
-                      onWillAcceptWithDetails: (details) => details.data.isNotEmpty,
-                      onAcceptWithDetails: (details) => _handleDropToAlbum(context, album, details.data),
-                      builder: (context, candidateData, _) {
-                        final isDropTarget = candidateData.isNotEmpty;
-                        final isCopy = HardwareKeyboard.instance.isAltPressed;
-                        return GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onSecondaryTapUp: (details) => _showAlbumContextMenu(context, album, details.globalPosition),
-                          child: _SidebarNavItem(
-                            icon: Icons.folder_outlined,
-                            label: p.basename(album),
-                            count: source.albumEntryCount(filter),
-                            selected: _isFilterActive(filter),
-                            dropHighlighted: isDropTarget,
-                            dropBadge: isDropTarget ? (isCopy ? '复制' : '移入') : null,
-                            onTap: () => _navigateToFilters({filter}),
-                          ),
-                        );
-                      },
+                    final code = 'album:$album';
+                    return _SidebarNavItem(
+                      dropKey: code,
+                      zoneKeys: zoneKeys,
+                      icon: Icons.folder_outlined,
+                      label: p.basename(album),
+                      count: source.albumEntryCount(filter),
+                      selected: _isFilterActive(filter),
+                      onTap: () => _navigateToFilters({filter}),
+                      onSecondaryTapUp: (details) => _showAlbumContextMenu(context, album, details.globalPosition),
                     );
                   }),
                 ],
@@ -474,6 +506,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
         context.read<CollectionSource>().createStoredAlbum(newPath);
       }
       setState(() {});
+      WidgetsBinding.instance.addPostFrameCallback((_) => _registerDropZones());
     } catch (_) {}
   }
 
@@ -551,6 +584,12 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
   }
 }
 
+class _DropZoneState {
+  final String code;
+  final Rect rect;
+  const _DropZoneState({required this.code, required this.rect});
+}
+
 class _SidebarFolderRow extends StatefulWidget {
   final String folderPath;
   final VoidCallback onRemove;
@@ -619,26 +658,29 @@ class _SidebarFolderRowState extends State<_SidebarFolderRow> {
 }
 
 class _SidebarNavItem extends StatefulWidget {
+  final String? dropKey;
+  final Map<String, GlobalKey>? zoneKeys;
   final IconData icon;
   final Color? iconColor;
   final String label;
   final int? count;
   final bool selected;
-  final bool dropHighlighted;
   final Color? dropColor;
-  final String? dropBadge;
   final VoidCallback onTap;
+  final void Function(TapUpDetails)? onSecondaryTapUp;
 
   const _SidebarNavItem({
+    super.key,
+    this.dropKey,
+    this.zoneKeys,
     required this.icon,
     this.iconColor,
     required this.label,
     this.count,
     required this.selected,
-    this.dropHighlighted = false,
     this.dropColor,
-    this.dropBadge,
     required this.onTap,
+    this.onSecondaryTapUp,
   });
 
   @override
@@ -651,14 +693,19 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
   @override
   Widget build(BuildContext context) {
     final palette = MacosPalette.of(context);
+    final controller = MacosDesktopDragController.instance;
+    final dropKey = widget.dropKey;
+    final dropHighlighted = dropKey != null && controller.isHovered(dropKey);
     final dropAccent = widget.dropColor ?? palette.accent;
-    final bgColor = widget.dropHighlighted
-        ? dropAccent.withValues(alpha: 0.16)
+    final bgColor = dropHighlighted
+        ? dropAccent.withValues(alpha: 0.18)
         : widget.selected
             ? palette.selectedBg
             : _hovered
                 ? palette.controlHover
                 : Colors.transparent;
+
+    final key = dropKey != null ? (widget.zoneKeys?.putIfAbsent(dropKey, () => GlobalKey()) ?? widget.zoneKeys?[dropKey]) : null;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 0.5),
@@ -669,21 +716,23 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
+          onSecondaryTapUp: widget.onSecondaryTapUp,
           child: AnimatedContainer(
+            key: key,
             duration: const Duration(milliseconds: 80),
             height: 28,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: bgColor,
               borderRadius: BorderRadius.circular(6),
-              border: widget.dropHighlighted ? Border.all(color: dropAccent, width: 1.5) : null,
+              border: dropHighlighted ? Border.all(color: dropAccent, width: 1.5) : null,
             ),
             child: Row(
               children: [
                 Icon(
                   widget.icon,
                   size: 15,
-                  color: widget.dropHighlighted
+                  color: dropHighlighted
                       ? dropAccent
                       : widget.selected
                           ? palette.accent
@@ -697,8 +746,8 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12.5,
-                      fontWeight: widget.selected || widget.dropHighlighted ? FontWeight.w600 : FontWeight.w400,
-                      color: widget.dropHighlighted
+                      fontWeight: widget.selected || dropHighlighted ? FontWeight.w600 : FontWeight.w400,
+                      color: dropHighlighted
                           ? dropAccent
                           : widget.selected
                               ? palette.selectedFg
@@ -706,7 +755,7 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
                     ),
                   ),
                 ),
-                if (widget.dropBadge != null)
+                if (dropHighlighted)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                     decoration: BoxDecoration(
@@ -714,7 +763,7 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      widget.dropBadge!,
+                      controller.isCopyMode ? '复制' : '移入',
                       style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.white),
                     ),
                   )
