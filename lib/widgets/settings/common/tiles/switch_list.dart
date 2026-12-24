@@ -4,6 +4,7 @@ import 'package:aves/model/settings/settings.dart';
 import 'package:aves/theme/durations.dart';
 import 'package:aves/theme/text.dart';
 import 'package:aves/widgets/common/basic/list_tiles/common.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -55,15 +56,28 @@ class _SettingsSwitchListTileState extends State<SettingsSwitchListTile> {
           );
         }
 
+        final handleChanged = onChanged != null
+            ? (bool v) async {
+                await onChanged(v);
+                // update in case other props (e.g. subtitle) changed as a consequence
+                if (mounted) setState(() {});
+              }
+            : null;
+
+        if (isMacosDesktopSettings(context)) {
+          return MacosSettingsSwitchRow(
+            title: widget.title(context) ?? '',
+            subtitle: subtitle,
+            leading: leading,
+            trailing: trailing,
+            value: current,
+            onChanged: handleChanged,
+          );
+        }
+
         return SwitchListTile(
           value: current,
-          onChanged: onChanged != null
-              ? (v) async {
-                  await onChanged(v);
-                  // update in case other props (e.g. subtitle) changed as a consequence
-                  setState(() {});
-                }
-              : null,
+          onChanged: handleChanged,
           title: titleWidget,
           subtitle: subtitle != null ? Text(subtitle) : null,
           secondary: leading,

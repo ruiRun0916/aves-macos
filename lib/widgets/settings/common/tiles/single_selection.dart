@@ -1,6 +1,7 @@
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/theme/text.dart';
 import 'package:aves/widgets/common/basic/list_tiles/common.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/common/identity/aves_list_subtitle.dart';
 import 'package:aves/widgets/dialogs/selection_dialogs/common.dart';
 import 'package:aves/widgets/dialogs/selection_dialogs/single_selection.dart';
@@ -23,6 +24,18 @@ class const SettingsSelectionListTile<T>({
     return Selector<Settings, T>(
       selector: selector,
       builder: (context, current, child) {
+        if (isMacosDesktopSettings(context)) {
+          return MacosSettingsSelectionRow<T>(
+            values: values,
+            getName: getName,
+            selector: selector,
+            onSelection: onSelection,
+            title: tileTitle,
+            trailingBuilder: trailingBuilder,
+            dialogTitle: dialogTitle,
+            optionSubtitleBuilder: optionSubtitleBuilder,
+          );
+        }
         return ListTile(
           title: Text(tileTitle(context) ?? AText.valueNotAvailable),
           subtitle: AvesListSubtitle(getName(context, current)),

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show lerpDouble;
 
 import 'package:aves/model/settings/settings.dart';
 import 'package:flutter/foundation.dart';
@@ -22,6 +24,10 @@ class TileExtentController({
   double userPreferredExtent = _defaultExtent;
   Size _viewportSize = Size.zero;
   final Set<StreamSubscription> _subscriptions = {};
+  Ticker? _extentTicker;
+  double _extentAnimFrom = 0;
+  double _extentAnimTo = 0;
+  static const Duration _extentAnimDuration = Duration(milliseconds: 260);
 
   Size get viewportSize => _viewportSize;
 
@@ -47,6 +53,9 @@ class TileExtentController({
   }
 
   void dispose() {
+    _extentTicker?.stop();
+    _extentTicker?.dispose();
+    _extentTicker = null;
     if (kFlutterMemoryAllocationsEnabled) {
       LeakTracking.dispatchObjectDisposed(object: this);
     }
@@ -90,9 +99,33 @@ class TileExtentController({
       _settingsTileExtent = preferredExtent;
     }
     if (extentNotifier.value != newExtent) {
-      extentNotifier.value = newExtent;
+      if (extentNotifier.value <= 0 || !Platform.isMacOS) {
+        extentNotifier.value = newExtent;
+      } else {
+        _animateExtentTo(newExtent);
+      }
     }
     return newExtent;
+  }
+
+  void _animateExtentTo(double target) {
+    final from = extentNotifier.value;
+    if (from == target) return;
+    _extentAnimFrom = from;
+    _extentAnimTo = target;
+    _extentTicker?.stop();
+    _extentTicker?.dispose();
+    _extentTicker = Ticker((elapsed) {
+      final t = (elapsed.inMicroseconds / _extentAnimDuration.inMicroseconds).clamp(0.0, 1.0);
+      final curved = Curves.easeOutCubic.transform(t);
+      final value = lerpDouble(_extentAnimFrom, _extentAnimTo, curved)!;
+      extentNotifier.value = value;
+      if (t >= 1) {
+        _extentTicker?.stop();
+        _extentTicker?.dispose();
+        _extentTicker = null;
+      }
+    })..start();
   }
 
   double _extentMax() => min(extentMax, (viewportSize.shortestSide - (horizontalPadding * 2) - spacing * (columnCountMin - 1)) / columnCountMin);

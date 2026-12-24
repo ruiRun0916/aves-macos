@@ -1,6 +1,7 @@
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/theme/text.dart';
 import 'package:aves/widgets/common/basic/list_tiles/common.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
 import 'package:aves/widgets/common/identity/aves_list_subtitle.dart';
 import 'package:aves/widgets/dialogs/aves_dialog.dart';
@@ -28,6 +29,16 @@ class const SettingsDurationListTile({
           if (currentSeconds > 0) l10n.timeSeconds(currentSeconds),
         ].join(' ');
 
+        if (isMacosDesktopSettings(context)) {
+          return MacosSettingsRow(
+            title: title(context) ?? AText.valueNotAvailable,
+            trailing: MacosSettingsValueTrailing(value: subtitle),
+            onTap: () async {
+              final seconds = await showMacosSettingsDurationPicker(context: context, initialSeconds: current);
+              if (seconds != null) onChanged(seconds);
+            },
+          );
+        }
         return ListTile(
           title: Text(title(context) ?? AText.valueNotAvailable),
           subtitle: AvesListSubtitle(subtitle),

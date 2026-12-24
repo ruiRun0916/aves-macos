@@ -5,6 +5,7 @@ import 'package:aves/widgets/common/basic/list_tiles/color.dart';
 import 'package:aves/widgets/common/basic/list_tiles/slider.dart';
 import 'package:aves/widgets/common/basic/scaffold.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/settings/common/tiles/single_selection.dart';
 import 'package:aves/widgets/settings/common/tiles/switch_list.dart';
 import 'package:aves/widgets/settings/video/subtitle_sample.dart';
@@ -27,22 +28,18 @@ class const SubtitleThemePage({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AvesScaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: !settings.useTvLayout,
-        title: Text(l10n.settingsSubtitleThemePageTitle),
-      ),
-      body: SafeArea(
-        child: Consumer<Settings>(
-          builder: (context, settings, child) {
-            return Column(
-              crossAxisAlignment: .start,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: SubtitleSample(),
-                ),
-                const ThinDivider(),
+    return SettingsSubPageFrame(
+      title: l10n.settingsSubtitleThemePageTitle,
+      body: Consumer<Settings>(
+        builder: (context, settings, child) {
+          return Column(
+            crossAxisAlignment: .start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: MacosSettingsCard(padding: const EdgeInsets.all(16), child: const SubtitleSample()),
+              ),
+              if (!isMacosDesktopSettings(context)) const ThinDivider(),
                 Expanded(
                   child: ListView(
                     children: [
@@ -98,10 +95,9 @@ class const SubtitleThemePage({super.key}) extends StatelessWidget {
                     ],
                   ),
                 ),
-              ],
-            );
-          },
-        ),
+            ],
+          );
+        },
       ),
     );
   }

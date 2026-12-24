@@ -1,7 +1,9 @@
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/theme/text.dart';
 import 'package:aves/widgets/common/basic/color_indicator.dart';
+import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/common/basic/list_tiles/common.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
 import 'package:aves/widgets/dialogs/aves_dialog.dart';
 import 'package:flex_color_picker/flex_color_picker.dart' show ColorPicker, ColorPickerType, ColorPickerCopyPasteBehavior;
@@ -15,24 +17,35 @@ class const ColorListTile({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    Future<void> pickColor() async {
+      final color = await showAvesDialog<Color>(
+        context: context,
+        builder: (context) => ColorPickerDialog(initialValue: value),
+        routeSettings: const RouteSettings(name: ColorPickerDialog.routeName),
+      );
+      if (color != null) onChanged(color);
+    }
+
+    if (isMacosDesktopSettings(context)) {
+      return MacosSettingsRow(
+        title: title(context) ?? AText.valueNotAvailable,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ColorIndicator(value: value),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right_rounded, size: 20, color: MacosPalette.of(context).secondaryText),
+          ],
+        ),
+        onTap: pickColor,
+      );
+    }
+
     return ListTile(
       title: Text(title(context) ?? AText.valueNotAvailable),
-      trailing: ColorIndicator(
-        value: value,
-      ),
+      trailing: ColorIndicator(value: value),
       contentPadding: const EdgeInsetsDirectional.only(start: 16, end: 36 - ColorIndicator.radius),
-      onTap: () async {
-        final color = await showAvesDialog<Color>(
-          context: context,
-          builder: (context) => ColorPickerDialog(
-            initialValue: value,
-          ),
-          routeSettings: const RouteSettings(name: ColorPickerDialog.routeName),
-        );
-        if (color != null) {
-          onChanged(color);
-        }
-      },
+      onTap: pickColor,
     );
   }
 }

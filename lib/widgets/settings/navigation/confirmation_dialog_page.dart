@@ -1,6 +1,7 @@
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/widgets/common/basic/scaffold.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/settings/common/tiles/switch_list.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,13 +21,10 @@ class ConfirmationDialogPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AvesScaffold(
-      appBar: AppBar(
-        title: Text(l10n.settingsConfirmationDialogTitle),
-      ),
-      body: SafeArea(
-        child: ListView(
-          children: [
+    return SettingsSubPageFrame(
+      title: l10n.settingsConfirmationDialogTitle,
+      body: ListView(
+        children: [
             SettingsSwitchListTile(
               selector: (context, s) => s.confirmMoveToBin,
               onChanged: (v) => settings.confirmMoveToBin = v,
@@ -37,20 +35,17 @@ class ConfirmationDialogPage extends StatelessWidget {
               onChanged: (v) => settings.confirmDeleteForever = v,
               title: (_) => l10n.settingsConfirmationBeforeDeleteItems,
             ),
-            const Divider(height: 32),
             SettingsSwitchListTile(
               selector: (context, s) => s.confirmAfterMoveToBin,
               onChanged: (v) => settings.confirmAfterMoveToBin = v,
               title: (_) => l10n.settingsConfirmationAfterMoveToBinItems,
             ),
-            const Divider(height: 32),
             SettingsSwitchListTile(
               selector: (context, s) => s.confirmCreateVault,
               onChanged: (v) => settings.confirmCreateVault = v,
               title: (_) => l10n.settingsConfirmationVaultDataLoss,
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

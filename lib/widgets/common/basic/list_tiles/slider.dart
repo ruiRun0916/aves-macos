@@ -1,4 +1,6 @@
 import 'package:aves/theme/text.dart';
+import 'package:aves/widgets/desktop/macos_ui.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/common/basic/list_tiles/common.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,6 +17,46 @@ class const SliderListTile({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    if (isMacosDesktopSettings(context)) {
+      final palette = MacosPalette.of(context);
+      return MacosSettingsCard(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title(context) ?? AText.valueNotAvailable,
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: palette.primaryText),
+                  ),
+                ),
+                if (titleTrailing != null) titleTrailing!(context, value),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 4,
+                activeTrackColor: palette.accent,
+                inactiveTrackColor: palette.controlFill,
+                thumbColor: Colors.white,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8, elevation: 2),
+                overlayColor: palette.accent.withValues(alpha: 0.14),
+              ),
+              child: Slider(
+                value: value,
+                onChanged: onChanged,
+                min: min,
+                max: max,
+                divisions: divisions,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final theme = Theme.of(context);
     final listTileTitleTextStyle = ListTileTheme.of(context).titleTextStyle ?? theme.textTheme.bodyLarge!.copyWith(color: theme.colorScheme.onSurface);
     return SliderTheme(

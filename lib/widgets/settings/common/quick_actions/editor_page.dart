@@ -9,6 +9,8 @@ import 'package:aves/widgets/common/basic/scaffold.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
 import 'package:aves/widgets/common/identity/buttons/captioned_button.dart';
 import 'package:aves/widgets/common/identity/buttons/overlay_button.dart';
+import 'package:aves/widgets/desktop/macos_ui.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/settings/common/quick_actions/action_panel.dart';
 import 'package:aves/widgets/settings/common/quick_actions/available_actions.dart';
 import 'package:aves/widgets/settings/common/quick_actions/placeholder.dart';
@@ -71,24 +73,25 @@ class const QuickActionEditorPage<T extends Object>({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final body = BackdropGroup(
+      child: QuickActionEditorBody(
+        bannerText: bannerText,
+        displayedButtonsDirection: displayedButtonsDirection,
+        allAvailableActions: allAvailableActions,
+        actionIcon: actionIcon,
+        actionText: actionText,
+        controller: controller,
+      ),
+    );
+    if (isMacosDesktopSettings(context)) {
+      return SettingsSubPageFrame(title: title, body: body);
+    }
     return AvesScaffold(
       appBar: AppBar(
         title: Text(title),
         actions: appBarActions,
       ),
-      body: SafeArea(
-        bottom: false,
-        child: BackdropGroup(
-          child: QuickActionEditorBody(
-            bannerText: bannerText,
-            displayedButtonsDirection: displayedButtonsDirection,
-            allAvailableActions: allAvailableActions,
-            actionIcon: actionIcon,
-            actionText: actionText,
-            controller: controller,
-          ),
-        ),
-      ),
+      body: SafeArea(bottom: false, child: body),
     );
   }
 }
@@ -199,22 +202,41 @@ class _QuickActionEditorBodyState<T extends Object> extends State<QuickActionEdi
       onPopInvokedWithResult: (didPop, result) => widget.controller.save(_quickActions),
       child: ListView(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                const FontSizeIconTheme(child: Icon(AIcons.info)),
-                const SizedBox(width: 16),
-                Expanded(child: Text(widget.bannerText)),
-              ],
+          if (isMacosDesktopSettings(context))
+            MacosSettingsCard(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline_rounded, size: 20, color: MacosPalette.of(context).accent),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      widget.bannerText,
+                      style: TextStyle(fontSize: 14, color: MacosPalette.of(context).secondaryText, height: 1.4),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const FontSizeIconTheme(child: Icon(AIcons.info)),
+                  const SizedBox(width: 16),
+                  Expanded(child: Text(widget.bannerText)),
+                ],
+              ),
             ),
-          ),
-          const ThinDivider(),
+          if (!isMacosDesktopSettings(context)) const ThinDivider(),
           Padding(
-            padding: const EdgeInsets.only(left: 16, top: 16, right: 16),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, isMacosDesktopSettings(context) ? 6 : 16),
             child: Text(
               context.l10n.settingsViewerQuickActionEditorDisplayedButtonsSectionTitle,
-              style: AStyles.sectionTitleStyle(context.knownLocale),
+              style: isMacosDesktopSettings(context)
+                  ? TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: MacosPalette.of(context).primaryText)
+                  : AStyles.sectionTitleStyle(context.knownLocale),
             ),
           ),
           ValueListenableBuilder<bool>(

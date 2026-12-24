@@ -7,6 +7,7 @@ import 'package:aves/view/view.dart';
 import 'package:aves/widgets/common/basic/scaffold.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
 import 'package:aves/widgets/common/grid/theme.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/settings/common/switch_icon.dart';
 import 'package:aves/widgets/settings/common/tiles/multi_selection.dart';
 import 'package:aves/widgets/settings/common/tiles/single_selection.dart';
@@ -39,14 +40,10 @@ class const ThumbnailOverlayPage({super.key}) extends StatelessWidget {
     final fontSize = GridTheme.getFontSize(iconSize);
 
     final l10n = context.l10n;
-    return AvesScaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: !settings.useTvLayout,
-        title: Text(l10n.settingsThumbnailOverlayPageTitle),
-      ),
-      body: SafeArea(
-        child: ListView(
-          children: [
+    return SettingsSubPageFrame(
+      title: l10n.settingsThumbnailOverlayPageTitle,
+      body: ListView(
+        children: [
             SettingsSwitchListTile(
               selector: (context, s) => s.showThumbnailHdr,
               onChanged: (v) => settings.showThumbnailHdr = v,
@@ -91,7 +88,6 @@ class const ThumbnailOverlayPage({super.key}) extends StatelessWidget {
                 style: TextStyle(fontSize: fontSize),
               ),
             ),
-            const Divider(),
             SettingsSwitchListTile(
               selector: (context, s) => s.showThumbnailFavourite,
               onChanged: (v) => settings.showThumbnailFavourite = v,
@@ -115,8 +111,7 @@ class const ThumbnailOverlayPage({super.key}) extends StatelessWidget {
             SettingsTileThumbnailLocationIcon().build(context),
             SettingsTileThumbnailTagIcon().build(context),
             SettingsTileThumbnailCredentialValidity().build(context),
-          ],
-        ),
+        ],
       ),
     );
   }

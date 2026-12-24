@@ -44,14 +44,14 @@ class DesktopInspectorPanel extends StatelessWidget {
     final item = entry;
 
     return Container(
-      width: 260,
+      width: 304,
       color: palette.canvasBg,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            height: 64,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
             decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: palette.divider, width: 0.5)),
             ),
@@ -59,7 +59,7 @@ class DesktopInspectorPanel extends StatelessWidget {
               children: [
                 Text(
                   '信息',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: palette.primaryText),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: palette.primaryText),
                 ),
                 const Spacer(),
                 MacosToolbarButton(
@@ -78,22 +78,22 @@ class DesktopInspectorPanel extends StatelessWidget {
                     child: Text(
                       '选择一张照片以查看信息',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: palette.secondaryText),
+                      style: TextStyle(fontSize: 13.5, color: palette.secondaryText),
                     ),
                   )
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
                     children: [
                       Text(
                         item.bestTitle ?? (item.path != null ? p.basename(item.path!) : '未命名'),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: palette.primaryText),
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: palette.primaryText),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         _formatDate(item.bestDate?.millisecondsSinceEpoch),
-                        style: TextStyle(fontSize: 12, color: palette.secondaryText),
+                        style: TextStyle(fontSize: 13.5, color: palette.secondaryText),
                       ),
                       const SizedBox(height: 12),
 
@@ -214,13 +214,13 @@ class DesktopInspectorPanel extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: Container(
-            width: 36,
-            height: 36,
+            width: 42,
+            height: 42,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: palette.controlFill,
             ),
-            child: Icon(icon, size: 18, color: palette.accent),
+            child: Icon(icon, size: 20, color: palette.accent),
           ),
         ),
       ),
@@ -233,12 +233,12 @@ class DesktopInspectorPanel extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 46, child: Text(label, style: TextStyle(fontSize: 12, color: palette.secondaryText))),
+          SizedBox(width: 56, child: Text(label, style: TextStyle(fontSize: 13.5, color: palette.secondaryText))),
           Expanded(
             child: Text(
               value,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 13.5,
                 fontFeatures: const [FontFeature.tabularFigures()],
                 color: palette.primaryText,
               ),

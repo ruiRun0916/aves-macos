@@ -2,6 +2,7 @@ import 'package:aves/model/settings/settings.dart';
 import 'package:aves/view/view.dart';
 import 'package:aves/widgets/common/basic/scaffold.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/settings/common/tiles/duration_list.dart';
 import 'package:aves/widgets/settings/common/tiles/single_selection.dart';
 import 'package:aves/widgets/settings/common/tiles/switch_list.dart';
@@ -26,14 +27,10 @@ class ViewerSlideshowPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AvesScaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: !settings.useTvLayout,
-        title: Text(l10n.settingsViewerSlideshowPageTitle),
-      ),
-      body: SafeArea(
-        child: ListView(
-          children: [
+    return SettingsSubPageFrame(
+      title: l10n.settingsViewerSlideshowPageTitle,
+      body: ListView(
+        children: [
             SettingsSwitchListTile(
               selector: (context, s) => s.slideshowRepeat,
               onChanged: (v) => settings.slideshowRepeat = v,
@@ -74,8 +71,7 @@ class ViewerSlideshowPage extends StatelessWidget {
               tileTitle: (_) => l10n.settingsSlideshowVideoPlaybackTile,
               dialogTitle: l10n.settingsSlideshowVideoPlaybackDialogTitle,
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

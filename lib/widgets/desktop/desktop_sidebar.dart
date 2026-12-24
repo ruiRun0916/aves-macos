@@ -35,12 +35,14 @@ import 'package:provider/provider.dart';
 /// - Drag-and-drop target support for moving photos into albums
 class DesktopSidebar extends StatefulWidget {
   final double width;
+  final bool collapsed;
   final CollectionLens collection;
   final Future<void> Function() onFoldersChanged;
 
   const DesktopSidebar({
     super.key,
-    this.width = 232.0,
+    this.width = 280.0,
+    this.collapsed = false,
     required this.collection,
     required this.onFoldersChanged,
   });
@@ -205,7 +207,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
         WidgetsBinding.instance.addPostFrameCallback((__) {
           final box = context.findRenderObject() as RenderBox?;
           if (box != null && box.hasSize) {
-            MacosDesktopDragController.instance.sidebarRightEdge = box.localToGlobal(Offset(box.size.width, 0)).dx;
+            MacosDesktopDragController.instance.sidebarRightEdge = widget.collapsed ? 0 : box.localToGlobal(Offset(box.size.width, 0)).dx;
           }
         });
         return Container(
@@ -214,11 +216,11 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       child: Column(
         children: [
           // Native traffic-light region (fullSizeContentView)
-          const SizedBox(height: 34),
+          const SizedBox(height: 58),
 
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
                 // ---- 图库 section ----
                 _SectionDisclosureHeader(
@@ -273,7 +275,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
                     ),
                 ],
 
-                const SizedBox(height: 14),
+                const SizedBox(height: 18),
 
                 // ---- 所有相簿 section ----
                 Row(
@@ -312,8 +314,8 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
           // Bottom utility bar (compact Apple Photos style)
           Container(height: 1, color: hairline),
           Container(
-            height: 36,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            height: 50,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -536,14 +538,14 @@ class _SectionDisclosureHeader extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onToggle,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 4, 5),
+          padding: const EdgeInsets.fromLTRB(10, 10, 4, 7),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 title,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                   color: textColor,
                   letterSpacing: -0.05,
@@ -552,8 +554,8 @@ class _SectionDisclosureHeader extends StatelessWidget {
               const SizedBox(width: 4),
               Icon(
                 expanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_right_rounded,
-                size: 14,
-                color: textColor.withValues(alpha: 0.75),
+                size: 17,
+                color: textColor.withValues(alpha: 0.8),
               ),
             ],
           ),
@@ -590,13 +592,13 @@ class _SmallIconActionState extends State<_SmallIconAction> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           child: Container(
-            width: 26,
-            height: 24,
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
               color: _hovered ? (isDark ? const Color(0x14FFFFFF) : const Color(0x0F000000)) : Colors.transparent,
               borderRadius: BorderRadius.circular(5),
             ),
-            child: Icon(widget.icon, size: 15, color: isDark ? const Color(0xFFD1D1D6) : const Color(0xFF424245)),
+            child: Icon(widget.icon, size: 19, color: isDark ? const Color(0xFFD1D1D6) : const Color(0xFF424245)),
           ),
         ),
       ),
@@ -691,8 +693,8 @@ class _ApplePhotosNavRowState extends State<_ApplePhotosNavRow> {
           child: AnimatedContainer(
             key: dropKey != null ? widget.zoneKeys?.putIfAbsent(dropKey, () => GlobalKey()) : null,
             duration: const Duration(milliseconds: 80),
-            height: 28,
-            padding: const EdgeInsets.symmetric(horizontal: 9),
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: bgColor,
               borderRadius: BorderRadius.circular(6),
@@ -700,26 +702,26 @@ class _ApplePhotosNavRowState extends State<_ApplePhotosNavRow> {
             ),
             child: Row(
               children: [
-                Icon(widget.icon, size: 16, color: blueIcon),
-                const SizedBox(width: 9),
+                Icon(widget.icon, size: 20, color: blueIcon),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     widget.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 15,
                       fontWeight: FontWeight.w400,
                       color: isDark ? const Color(0xFFF5F5F7) : const Color(0xFF1D1D1F),
                     ),
                   ),
                 ),
                 if (dropHighlighted)
-                  Text('移入', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: blueIcon))
+                  Text('移入', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: blueIcon))
                 else if (widget.count != null)
                   Text(
                     '${widget.count}',
-                    style: TextStyle(fontSize: 11.5, color: isDark ? const Color(0xFF98989D) : const Color(0xFF86868B)),
+                    style: TextStyle(fontSize: 13, color: isDark ? const Color(0xFF98989D) : const Color(0xFF86868B)),
                   ),
               ],
             ),
@@ -814,7 +816,7 @@ class _ApplePhotosAlbumRowState extends State<_ApplePhotosAlbumRow> {
                 ? (isDark ? const Color(0x12FFFFFF) : const Color(0x0A000000))
                 : Colors.transparent;
 
-    final leftIndent = 8.0 + widget.depth * 18.0;
+    final leftIndent = 10.0 + widget.depth * 22.0;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 0.5),
@@ -829,8 +831,8 @@ class _ApplePhotosAlbumRowState extends State<_ApplePhotosAlbumRow> {
           child: AnimatedContainer(
             key: widget.zoneKeys[widget.dropKey],
             duration: const Duration(milliseconds: 80),
-            height: 34,
-            padding: EdgeInsets.only(left: leftIndent, right: 9),
+            height: 46,
+            padding: EdgeInsets.only(left: leftIndent, right: 10),
             decoration: BoxDecoration(
               color: bgColor,
               borderRadius: BorderRadius.circular(6),
@@ -842,8 +844,8 @@ class _ApplePhotosAlbumRowState extends State<_ApplePhotosAlbumRow> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(5),
                   child: SizedBox(
-                    width: 28,
-                    height: 28,
+                    width: 34,
+                    height: 34,
                     child: widget.coverEntry != null
                         ? ThumbnailImage(
                             entry: widget.coverEntry!,
@@ -855,25 +857,25 @@ class _ApplePhotosAlbumRowState extends State<_ApplePhotosAlbumRow> {
                           )
                         : Container(
                             color: blueIcon.withValues(alpha: 0.14),
-                            child: Icon(Icons.folder_outlined, size: 16, color: blueIcon),
+                            child: Icon(Icons.folder_outlined, size: 19, color: blueIcon),
                           ),
                   ),
                 ),
-                const SizedBox(width: 9),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     widget.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 15,
                       fontWeight: FontWeight.w400,
                       color: isDark ? const Color(0xFFF5F5F7) : const Color(0xFF1D1D1F),
                     ),
                   ),
                 ),
                 if (dropHighlighted)
-                  Text('移入', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: blueIcon))
+                  Text('移入', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: blueIcon))
                 else if (widget.hasChildren)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -882,7 +884,7 @@ class _ApplePhotosAlbumRowState extends State<_ApplePhotosAlbumRow> {
                       padding: const EdgeInsets.all(4),
                       child: Icon(
                         widget.expanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_right_rounded,
-                        size: 14,
+                        size: 17,
                         color: isDark ? const Color(0xFF98989D) : const Color(0xFF86868B),
                       ),
                     ),

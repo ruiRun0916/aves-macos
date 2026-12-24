@@ -1,6 +1,7 @@
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/widgets/common/basic/scaffold.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/settings/common/tiles/sub_page.dart';
 import 'package:aves/widgets/settings/common/tiles/switch_list.dart';
 import 'package:aves/widgets/settings/video/control_buttons_page.dart';
@@ -20,13 +21,10 @@ class const VideoControlsPage({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AvesScaffold(
-      appBar: AppBar(
-        title: Text(l10n.settingsVideoControlsPageTitle),
-      ),
-      body: SafeArea(
-        child: ListView(
-          children: [
+    return SettingsSubPageFrame(
+      title: l10n.settingsVideoControlsPageTitle,
+      body: ListView(
+        children: [
             SettingsSubPageTile(
               title: (_) => l10n.settingsVideoButtonsTile,
               routeName: VideoControlButtonsPage.routeName,
@@ -47,8 +45,7 @@ class const VideoControlsPage({super.key}) extends StatelessWidget {
               onChanged: (v) => settings.videoGestureVerticalDragBrightnessVolume = v,
               title: (_) => l10n.settingsVideoGestureVerticalDragBrightnessVolume,
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

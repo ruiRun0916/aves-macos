@@ -101,6 +101,7 @@ class const InteractiveTile({
       final isSelected = context.select<Selection<AvesEntry>, bool>((s) => s.isSelected({entry}));
       final draggedEntries = (isSelecting && isSelected) ? context.read<Selection<AvesEntry>>().selectedItems.toList() : [entry];
 
+      final tileBaseChild = child;
       child = Builder(
         builder: (tileCtx) {
           return Listener(
@@ -121,7 +122,7 @@ class const InteractiveTile({
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onSecondaryTapUp: (details) => _showDesktopContextMenu(context, details.globalPosition),
-              child: child,
+            child: tileBaseChild,
               ),
             ),
           );

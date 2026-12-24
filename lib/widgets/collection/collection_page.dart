@@ -21,6 +21,7 @@ import 'package:aves/widgets/collection/selection_bar.dart';
 import 'package:aves/widgets/desktop/desktop_inspector.dart';
 import 'package:aves/widgets/desktop/desktop_sidebar.dart';
 import 'package:aves/widgets/desktop/desktop_top_bar.dart';
+import 'package:aves/widgets/desktop/macos_drag_controller.dart';
 import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:aves/widgets/common/bars/bottom_bar/bottom_bar.dart';
@@ -101,9 +102,16 @@ class _CollectionPageState extends State<CollectionPage> {
   final StreamController<DraggableScrollbarEvent> _draggableScrollBarEventStreamController = StreamController.broadcast();
   int _desktopFocusIndex = -1;
   static const String _sidebarWidthPrefKey = 'aves_macos_sidebar_width';
-  static const double _defaultSidebarWidth = 232.0;
+  static const String _sidebarCollapsedPrefKey = 'aves_macos_sidebar_collapsed_v1';
+  static const double _defaultSidebarWidth = 280.0;
+  static const double _minSidebarWidth = 230.0;
+  static const double _maxSidebarWidth = 420.0;
   static double _cachedSidebarWidth = _defaultSidebarWidth;
   double _sidebarWidth = _cachedSidebarWidth;
+  double _restoreSidebarWidth = _cachedSidebarWidth;
+  static bool _cachedSidebarCollapsed = false;
+  bool _sidebarCollapsed = _cachedSidebarCollapsed;
+  bool _isResizingSidebar = false;
   static bool _cachedShowInspector = false;
   bool _showInspector = _cachedShowInspector;
 
@@ -139,20 +147,55 @@ class _CollectionPageState extends State<CollectionPage> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getDouble(_sidebarWidthPrefKey);
-      if (saved != null && mounted) {
-        final clamped = saved.clamp(180.0, 400.0);
-        _cachedSidebarWidth = clamped;
-        setState(() => _sidebarWidth = clamped);
+      final savedCollapsed = prefs.getBool(_sidebarCollapsedPrefKey);
+      if (!mounted) return;
+      setState(() {
+        if (saved != null && saved >= 200.0) {
+          final clamped = saved.clamp(_minSidebarWidth, _maxSidebarWidth);
+          _cachedSidebarWidth = clamped;
+          _sidebarWidth = clamped;
+          _restoreSidebarWidth = clamped;
+        }
+        if (savedCollapsed != null) {
+          _cachedSidebarCollapsed = savedCollapsed;
+          _sidebarCollapsed = savedCollapsed;
+        }
+      });
+      if (_sidebarCollapsed) {
+        MacosDesktopDragController.instance.sidebarRightEdge = 0;
       }
     } catch (_) {}
   }
 
   Future<void> _saveSidebarWidth() async {
     _cachedSidebarWidth = _sidebarWidth;
+    _restoreSidebarWidth = _sidebarWidth;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(_sidebarWidthPrefKey, _sidebarWidth);
     } catch (_) {}
+  }
+
+  Future<void> _saveSidebarCollapsed() async {
+    _cachedSidebarCollapsed = _sidebarCollapsed;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_sidebarCollapsedPrefKey, _sidebarCollapsed);
+    } catch (_) {}
+  }
+
+  void _toggleSidebar() {
+    setState(() {
+      if (_sidebarCollapsed) {
+        _sidebarCollapsed = false;
+        _sidebarWidth = _restoreSidebarWidth.clamp(_minSidebarWidth, _maxSidebarWidth);
+      } else {
+        _restoreSidebarWidth = _sidebarWidth.clamp(_minSidebarWidth, _maxSidebarWidth);
+        _sidebarCollapsed = true;
+        MacosDesktopDragController.instance.sidebarRightEdge = 0;
+      }
+    });
+    _saveSidebarCollapsed();
   }
 
   void _onMacosFoldersChanged() {
@@ -300,12 +343,30 @@ class _CollectionPageState extends State<CollectionPage> {
             Row(
               children: [
                 if (canNavigate) ...[
-                  DesktopSidebar(
-                    width: _sidebarWidth,
-                    collection: _collection,
-                    onFoldersChanged: _reloadForMacosFolders,
+                  AnimatedContainer(
+                    duration: _isResizingSidebar ? Duration.zero : const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    width: _sidebarCollapsed ? 0 : _sidebarWidth,
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: _sidebarWidth,
+                        maxWidth: _sidebarWidth,
+                        child: DesktopSidebar(
+                          width: _sidebarWidth,
+                          collapsed: _sidebarCollapsed,
+                          collection: _collection,
+                          onFoldersChanged: _reloadForMacosFolders,
+                        ),
+                      ),
+                    ),
                   ),
-                  Container(width: 1, color: MacosPalette.of(context).divider),
+                  AnimatedContainer(
+                    duration: _isResizingSidebar ? Duration.zero : const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    width: _sidebarCollapsed ? 0 : 1,
+                    color: MacosPalette.of(context).divider,
+                  ),
                 ],
                 Expanded(
                   child: Column(
@@ -315,6 +376,7 @@ class _CollectionPageState extends State<CollectionPage> {
                         onFoldersChanged: _reloadForMacosFolders,
                         onRefresh: () => widget.source.init(scope: CollectionSource.fullScope),
                         showInspector: _showInspector,
+                        sidebarCollapsed: canNavigate ? _sidebarCollapsed : false,
                         onToggleInspector: () {
                           setState(() {
                             _showInspector = !_showInspector;
@@ -357,23 +419,55 @@ class _CollectionPageState extends State<CollectionPage> {
                 ],
               ],
             ),
-            if (canNavigate)
+            if (canNavigate && !_sidebarCollapsed) ...[
               Positioned(
-                left: _sidebarWidth - 4,
+                left: (_sidebarWidth - 4).clamp(0.0, double.infinity),
                 top: 0,
                 bottom: 0,
                 width: 9,
                 child: MacosSplitResizer(
+                  onDragStart: () => setState(() => _isResizingSidebar = true),
                   onDragDelta: (dx) {
-                    setState(() {
-                      _sidebarWidth = (_sidebarWidth + dx).clamp(180.0, 400.0);
-                    });
+                    final next = _sidebarWidth + dx;
+                    if (next <= 96.0) {
+                      setState(() {
+                        _restoreSidebarWidth = _sidebarWidth.clamp(_minSidebarWidth, _maxSidebarWidth);
+                        _sidebarCollapsed = true;
+                        _isResizingSidebar = false;
+                        MacosDesktopDragController.instance.sidebarRightEdge = 0;
+                      });
+                      _saveSidebarCollapsed();
+                    } else {
+                      setState(() {
+                        _sidebarWidth = next.clamp(96.0, _maxSidebarWidth);
+                      });
+                    }
                   },
-                  onDragEnd: _saveSidebarWidth,
+                  onDragEnd: () {
+                    if (_isResizingSidebar || !_sidebarCollapsed) {
+                      setState(() {
+                        _isResizingSidebar = false;
+                        if (!_sidebarCollapsed) {
+                          _sidebarWidth = _sidebarWidth.clamp(_minSidebarWidth, _maxSidebarWidth);
+                        }
+                      });
+                      if (!_sidebarCollapsed) _saveSidebarWidth();
+                    }
+                  },
                   onReset: () {
                     setState(() => _sidebarWidth = _defaultSidebarWidth);
                     _saveSidebarWidth();
                   },
+                ),
+              ),
+            ],
+            if (canNavigate)
+              Positioned(
+                left: 78,
+                top: 10,
+                child: MacosSidebarToggleButton(
+                  collapsed: _sidebarCollapsed,
+                  onPressed: _toggleSidebar,
                 ),
               ),
           ],

@@ -12,7 +12,7 @@ class PlatformReportService extends ReportService {
   Future<void> recordError(Object exception, [StackTrace? stack]) async => debugPrint('Report error with exception=$exception, stack=$stack');
 
   @override
-  Future<void> recordFlutterError(FlutterErrorDetails flutterErrorDetails) async => debugPrint('Report Flutter error with details=$flutterErrorDetails');
+  Future<void> recordFlutterError(FlutterErrorDetails flutterErrorDetails) async => debugPrint('FLUTTER_ERR: ${flutterErrorDetails.exceptionAsString()}\n${flutterErrorDetails.stack}');
 
   @override
   Future<void> setCollectionEnabled(bool enabled) => SynchronousFuture(null);

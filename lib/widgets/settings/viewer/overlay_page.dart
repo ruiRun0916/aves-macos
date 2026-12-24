@@ -3,6 +3,7 @@ import 'package:aves/theme/icons.dart';
 import 'package:aves/view/view.dart';
 import 'package:aves/widgets/common/basic/scaffold.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/settings/common/switch_icon.dart';
 import 'package:aves/widgets/settings/common/tiles/single_selection.dart';
 import 'package:aves/widgets/settings/common/tiles/switch_list.dart';
@@ -38,21 +39,17 @@ class ViewerOverlayPage extends StatelessWidget {
       color: SettingSwitchTrailingIcon.getIconColor(context),
     );
 
-    return AvesScaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: !useTvLayout,
-        title: Text(l10n.settingsViewerOverlayPageTitle),
-      ),
-      body: SafeArea(
-        child: ListView(
-          children: [
+    return SettingsSubPageFrame(
+      title: l10n.settingsViewerOverlayPageTitle,
+      body: ListView(
+        children: [
             if (!useTvLayout) ...[
               SettingsSwitchListTile(
                 selector: (context, s) => s.showOverlayOnOpening,
                 onChanged: (v) => settings.showOverlayOnOpening = v,
                 title: (_) => l10n.settingsViewerShowOverlayOnOpening,
               ),
-              const Divider(height: 32),
+              if (!isMacosDesktopSettings(context)) const Divider(height: 32),
             ],
             SettingsSwitchListTile(
               selector: (context, s) => s.showOverlayInfo,
@@ -94,7 +91,7 @@ class ViewerOverlayPage extends StatelessWidget {
               },
             ),
             if (!useTvLayout) ...[
-              const Divider(height: 32),
+              if (!isMacosDesktopSettings(context)) const Divider(height: 32),
               SettingsSwitchListTile(
                 selector: (context, s) => s.showOverlayZoomLevel,
                 onChanged: (v) => settings.showOverlayZoomLevel = v,
@@ -122,7 +119,7 @@ class ViewerOverlayPage extends StatelessWidget {
                   );
                 },
               ),
-              const Divider(height: 32),
+              if (!isMacosDesktopSettings(context)) const Divider(height: 32),
               SettingsSwitchListTile(
                 selector: (context, s) => s.showOverlayThumbnailPreview,
                 onChanged: (v) => settings.showOverlayThumbnailPreview = v,
@@ -130,8 +127,7 @@ class ViewerOverlayPage extends StatelessWidget {
                 trailing: _trailingIcon(context, AIcons.thumbnailBar),
               ),
             ],
-          ],
-        ),
+        ],
       ),
     );
   }

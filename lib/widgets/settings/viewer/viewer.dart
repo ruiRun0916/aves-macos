@@ -7,6 +7,7 @@ import 'package:aves/theme/colors.dart';
 import 'package:aves/theme/icons.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
 import 'package:aves/widgets/settings/common/tile_leading.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/settings/common/tiles/sub_page.dart';
 import 'package:aves/widgets/settings/common/tiles/switch_list.dart';
 import 'package:aves/widgets/settings/settings_definition.dart';
@@ -146,12 +147,21 @@ class SettingsTileViewerImageBackground extends SettingsTile {
   @override
   Widget build(BuildContext context) => Selector<Settings, EntryBackground>(
     selector: (context, s) => s.imageBackground,
-    builder: (context, current, child) => ListTile(
-      title: Text(title(context)),
-      trailing: EntryBackgroundSelector(
+    builder: (context, current, child) {
+      final selector = EntryBackgroundSelector(
         getter: () => current,
         setter: (value) => settings.imageBackground = value,
-      ),
-    ),
+      );
+      if (isMacosDesktopSettings(context)) {
+        return MacosSettingsRow(
+          title: title(context),
+          trailing: selector,
+        );
+      }
+      return ListTile(
+        title: Text(title(context)),
+        trailing: selector,
+      );
+    },
   );
 }

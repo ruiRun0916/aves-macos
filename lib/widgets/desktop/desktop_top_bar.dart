@@ -14,16 +14,16 @@ import 'package:aves_model/aves_model.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-/// Top toolbar modeled directly after Apple Photos on macOS / iPhone Photos:
-/// - Rounded capsule buttons with crisp hairline borders
-/// - Compact − | + zoom capsule, view-mode segmented capsule, ••• more menu capsule
-/// - Action capsule (info ⓘ, favorite ♥, share/rotate) + pill search field
-/// - Smooth iOS/macOS native transitions using Curves.easeOutCubic
+/// Toolbar modeled after Apple Photos on macOS:
+/// - Enlarged 64pt bar with crisp capsule controls
+/// - Smooth zoom slider (no + / - buttons) bound to animated tile extent
+/// - Segmented layout capsule, more menu, blue info (ⓘ), refresh and rounded search capsule
 class DesktopTopBar extends StatefulWidget {
   final CollectionLens collection;
   final Future<void> Function() onFoldersChanged;
   final VoidCallback onRefresh;
   final bool showInspector;
+  final bool sidebarCollapsed;
   final VoidCallback? onToggleInspector;
 
   const DesktopTopBar({
@@ -32,6 +32,7 @@ class DesktopTopBar extends StatefulWidget {
     required this.onFoldersChanged,
     required this.onRefresh,
     this.showInspector = false,
+    this.sidebarCollapsed = false,
     this.onToggleInspector,
   });
 
@@ -64,20 +65,14 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
     }
   }
 
-  void _zoomBy(double delta) {
-    final current = settings.getTileExtent(CollectionPage.routeName);
-    final next = ((current <= 0 ? 150.0 : current) + delta).clamp(72.0, 320.0);
-    settings.setTileExtent(CollectionPage.routeName, next);
-  }
-
   Future<void> _showMoreMenu(BuildContext context, SortFactor currentSort) async {
     final box = _moreButtonKey.currentContext?.findRenderObject() as RenderBox?;
-    final pos = box != null ? box.localToGlobal(Offset(0, box.size.height + 6)) : const Offset(500, 54);
+    final pos = box != null ? box.localToGlobal(Offset(0, box.size.height + 8)) : const Offset(500, 68);
 
     final chosen = await showMacosContextMenu<String>(
       context: context,
       position: pos,
-      minWidth: 210,
+      minWidth: 230,
       items: [
         const MacosMenuHeader('排序方式'),
         MacosMenuItem(value: 'sort:${SortFactor.date.name}', label: '按日期', checked: currentSort == SortFactor.date),
@@ -126,7 +121,7 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
     final currentSort = context.select<Settings, SortFactor>((s) => s.getStoredCollectionSortFactor(widget.collection.filters));
     final currentExtent = context.select<Settings, double>((s) => s.getTileExtent(CollectionPage.routeName));
 
-    final effectiveExtent = (currentExtent <= 0 ? 150.0 : currentExtent).clamp(72.0, 340.0);
+    final effectiveExtent = (currentExtent <= 0 ? 150.0 : currentExtent).clamp(72.0, 320.0);
     final filters = widget.collection.filters.where((f) => f is! QueryFilter || !f.live).toList();
     final selection = context.watch<Selection<AvesEntry>>();
 
@@ -141,199 +136,236 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
     final captionText = filters.isEmpty ? null : filters.first.getLabel(context);
 
     return Container(
-      height: 54,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      height: 64,
+      padding: EdgeInsets.only(left: widget.sidebarCollapsed ? 130 : 16, right: 16),
       decoration: BoxDecoration(
         color: palette.canvasBg,
         border: Border(bottom: BorderSide(color: palette.divider, width: 0.5)),
       ),
-      child: Row(
-        children: [
-          if (captionText != null) ...[
-            Text(
-              captionText,
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: palette.primaryText),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '${widget.collection.entryCount}',
-              style: TextStyle(fontSize: 12, color: palette.secondaryText),
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // Active filter pills
-          if (filters.isNotEmpty)
-            Flexible(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: filters.map((filter) {
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: Container(
-                        height: 24,
-                        padding: const EdgeInsets.only(left: 9, right: 5),
-                        decoration: BoxDecoration(
-                          color: palette.selectedBg,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              filter.getLabel(context),
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: palette.selectedFg),
-                            ),
-                            const SizedBox(width: 3),
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => widget.collection.removeFilter(filter),
-                              child: Icon(Icons.close_rounded, size: 13, color: palette.selectedFg),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 860;
+          return Row(
+            children: [
+              if (captionText != null && !compact) ...[
+                Flexible(
+                  child: Text(
+                    captionText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: palette.primaryText),
+                  ),
                 ),
-              ),
-            ),
-
-          const Spacer(),
-
-          // ---- Capsule 1: Zoom (- | +) like Apple Photos ----
-          _CapsuleGroup(
-            palette: palette,
-            children: [
-              _CapsuleIcon(icon: Icons.remove_rounded, tooltip: '缩小缩略图', onTap: () => _zoomBy(-28)),
-              _CapsuleDivider(palette: palette),
-              _CapsuleIcon(icon: Icons.add_rounded, tooltip: '放大缩略图', onTap: () => _zoomBy(28)),
-            ],
-          ),
-
-          const SizedBox(width: 8),
-
-          // ---- Capsule 2: Layout segmented + More (...) ----
-          _CapsuleGroup(
-            palette: palette,
-            children: [
-              _CapsuleLayoutButton(
-                palette: palette,
-                icon: Icons.view_quilt_outlined,
-                tooltip: '瀑布流布局',
-                selected: activeLayout == TileLayout.mosaic,
-                onTap: () => settings.setTileLayout(CollectionPage.routeName, TileLayout.mosaic),
-              ),
-              _CapsuleLayoutButton(
-                palette: palette,
-                icon: Icons.grid_view_rounded,
-                tooltip: '方格布局',
-                selected: activeLayout == TileLayout.grid,
-                onTap: () => settings.setTileLayout(CollectionPage.routeName, TileLayout.grid),
-              ),
-              _CapsuleLayoutButton(
-                palette: palette,
-                icon: Icons.view_list_outlined,
-                tooltip: '列表布局',
-                selected: activeLayout == TileLayout.list,
-                onTap: () => settings.setTileLayout(CollectionPage.routeName, TileLayout.list),
-              ),
-              _CapsuleDivider(palette: palette),
-              _CapsuleIcon(
-                icon: Icons.more_horiz_rounded,
-                tooltip: '更多选项',
-                onTap: () => _showMoreMenu(context, currentSort),
-                globalKey: _moreButtonKey,
-              ),
-            ],
-          ),
-
-          const SizedBox(width: 8),
-
-          // ---- Capsule 3: Info (ⓘ) + Favorite + Refresh ----
-          _CapsuleGroup(
-            palette: palette,
-            children: [
-              _CapsuleIcon(
-                icon: Icons.info_outline_rounded,
-                tooltip: '显示 / 隐藏照片信息 (⌘I)',
-                iconColor: palette.accent,
-                filledActive: widget.showInspector,
-                activeBg: palette.accent,
-                onTap: widget.onToggleInspector ?? () {},
-              ),
-              _CapsuleDivider(palette: palette),
-              _CapsuleIcon(
-                icon: Icons.refresh_rounded,
-                tooltip: '刷新图库 (⌘R)',
-                onTap: widget.onRefresh,
-              ),
-            ],
-          ),
-
-          const SizedBox(width: 8),
-
-          // ---- Rounded Search Capsule (always visible like Apple Photos screenshot) ----
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            width: _searchExpanded || _searchController.text.isNotEmpty ? 210 : 132,
-            height: 30,
-            decoration: BoxDecoration(
-              color: palette.controlFill.withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(
-                color: _searchExpanded ? palette.accent.withValues(alpha: 0.6) : palette.divider,
-                width: _searchExpanded ? 1.2 : 0.8,
-              ),
-            ),
-            child: Row(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 9, right: 4),
-                  child: Icon(Icons.search_rounded, size: 15, color: palette.secondaryText),
+                const SizedBox(width: 10),
+                Text(
+                  '${widget.collection.entryCount}',
+                  style: TextStyle(fontSize: 14, color: palette.secondaryText),
                 ),
-                Expanded(
-                  child: TextField(
-                    controller: _searchController,
-                    onTap: () {
-                      if (!_searchExpanded) setState(() => _searchExpanded = true);
-                    },
-                    onChanged: (v) {
-                      _applySearch(v);
-                      setState(() {});
-                    },
-                    onSubmitted: (_) => setState(() => _searchExpanded = false),
-                    style: TextStyle(fontSize: 12.5, color: palette.primaryText),
-                    decoration: InputDecoration(
-                      hintText: '搜索',
-                      hintStyle: TextStyle(fontSize: 12.5, color: palette.secondaryText),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                const SizedBox(width: 12),
+              ],
+
+              if (filters.isNotEmpty)
+                Flexible(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: filters.map((filter) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Container(
+                            height: 30,
+                            padding: const EdgeInsets.only(left: 12, right: 6),
+                            decoration: BoxDecoration(
+                              color: palette.selectedBg,
+                              borderRadius: BorderRadius.circular(15),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  filter.getLabel(context),
+                                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: palette.selectedFg),
+                                ),
+                                const SizedBox(width: 4),
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => widget.collection.removeFilter(filter),
+                                  child: Icon(Icons.close_rounded, size: 15, color: palette.selectedFg),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
                     ),
                   ),
                 ),
-                if (_searchController.text.isNotEmpty)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      _searchController.clear();
-                      _applySearch('');
-                      setState(() => _searchExpanded = false);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 8, left: 4),
-                      child: Icon(Icons.cancel_rounded, size: 14, color: palette.secondaryText),
+
+              const Spacer(),
+
+              // ---- Zoom slider capsule (Apple Photos style) ----
+              _CapsuleGroup(
+                palette: palette,
+                height: 40,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12, right: 2),
+                    child: Icon(Icons.photo_size_select_small_rounded, size: 17, color: palette.secondaryText),
+                  ),
+                  SizedBox(
+                    width: compact ? 96 : 146,
+                    height: 40,
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 4,
+                        activeTrackColor: palette.accent,
+                        inactiveTrackColor: palette.controlFill,
+                        thumbColor: Colors.white,
+                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8, elevation: 2),
+                        overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+                        overlayColor: palette.accent.withValues(alpha: 0.14),
+                      ),
+                      child: Slider(
+                        min: 72,
+                        max: 320,
+                        value: effectiveExtent,
+                        onChanged: (v) => settings.setTileExtent(CollectionPage.routeName, v),
+                      ),
                     ),
-                  )
-                else
-                  const SizedBox(width: 8),
-              ],
-            ),
-          ),
-        ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2, right: 12),
+                    child: Icon(Icons.photo_size_select_large_rounded, size: 19, color: palette.secondaryText),
+                  ),
+                ],
+              ),
+
+              const SizedBox(width: 10),
+
+              // ---- Layout segmented capsule + More (...) ----
+              _CapsuleGroup(
+                palette: palette,
+                height: 40,
+                children: [
+                  _CapsuleLayoutButton(
+                    palette: palette,
+                    icon: Icons.view_quilt_outlined,
+                    tooltip: '瀑布流布局',
+                    selected: activeLayout == TileLayout.mosaic,
+                    onTap: () => settings.setTileLayout(CollectionPage.routeName, TileLayout.mosaic),
+                  ),
+                  _CapsuleLayoutButton(
+                    palette: palette,
+                    icon: Icons.grid_view_rounded,
+                    tooltip: '方格布局',
+                    selected: activeLayout == TileLayout.grid,
+                    onTap: () => settings.setTileLayout(CollectionPage.routeName, TileLayout.grid),
+                  ),
+                  _CapsuleLayoutButton(
+                    palette: palette,
+                    icon: Icons.view_list_outlined,
+                    tooltip: '列表布局',
+                    selected: activeLayout == TileLayout.list,
+                    onTap: () => settings.setTileLayout(CollectionPage.routeName, TileLayout.list),
+                  ),
+                  _CapsuleDivider(palette: palette),
+                  _CapsuleIcon(
+                    icon: Icons.more_horiz_rounded,
+                    tooltip: '更多选项',
+                    onTap: () => _showMoreMenu(context, currentSort),
+                    globalKey: _moreButtonKey,
+                  ),
+                ],
+              ),
+
+              const SizedBox(width: 10),
+
+              // ---- Info (ⓘ) + Refresh capsule ----
+              _CapsuleGroup(
+                palette: palette,
+                height: 40,
+                children: [
+                  _CapsuleIcon(
+                    icon: Icons.info_outline_rounded,
+                    tooltip: '显示 / 隐藏照片信息 (⌘I)',
+                    iconColor: palette.accent,
+                    filledActive: widget.showInspector,
+                    activeBg: palette.accent,
+                    onTap: widget.onToggleInspector ?? () {},
+                  ),
+                  _CapsuleDivider(palette: palette),
+                  _CapsuleIcon(
+                    icon: Icons.refresh_rounded,
+                    tooltip: '刷新图库 (⌘R)',
+                    onTap: widget.onRefresh,
+                  ),
+                ],
+              ),
+
+              const SizedBox(width: 10),
+
+              // ---- Search capsule ----
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                width: _searchExpanded || _searchController.text.isNotEmpty ? (compact ? 150 : 220) : (compact ? 100 : 150),
+                height: 40,
+                decoration: BoxDecoration(
+                  color: palette.controlFill.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: _searchExpanded ? palette.accent.withValues(alpha: 0.6) : palette.divider,
+                    width: _searchExpanded ? 1.5 : 0.9,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(left: 12, right: 6),
+                      child: Icon(Icons.search_rounded, size: 18, color: palette.secondaryText),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: _searchController,
+                        onTap: () {
+                          if (!_searchExpanded) setState(() => _searchExpanded = true);
+                        },
+                        onChanged: (v) {
+                          _applySearch(v);
+                          setState(() {});
+                        },
+                        onSubmitted: (_) => setState(() => _searchExpanded = false),
+                        style: TextStyle(fontSize: 14.5, color: palette.primaryText),
+                        decoration: InputDecoration(
+                          hintText: '搜索',
+                          hintStyle: TextStyle(fontSize: 14.5, color: palette.secondaryText),
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
+                      ),
+                    ),
+                    if (_searchController.text.isNotEmpty)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          _searchController.clear();
+                          _applySearch('');
+                          setState(() => _searchExpanded = false);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 10, left: 4),
+                          child: Icon(Icons.cancel_rounded, size: 16, color: palette.secondaryText),
+                        ),
+                      )
+                    else
+                      const SizedBox(width: 8),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -349,7 +381,7 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
 
     Widget actionBtn(IconData icon, String label, EntrySetAction action, {bool destructive = false}) {
       return Padding(
-        padding: const EdgeInsets.only(right: 2),
+        padding: const EdgeInsets.only(right: 4),
         child: MacosToolbarButton(
           icon: icon,
           label: label,
@@ -361,16 +393,16 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
     }
 
     return Container(
-      height: 54,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: palette.isDark ? const Color(0xFF16283D) : const Color(0xFFEAF3FF),
         border: Border(bottom: BorderSide(color: palette.accent.withValues(alpha: 0.35))),
       ),
       child: Row(
         children: [
-          Text('已选 $count 项', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: palette.selectedFg)),
-          const SizedBox(width: 8),
+          Text('已选 $count 项', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: palette.selectedFg)),
+          const SizedBox(width: 10),
           MacosToolbarButton(
             icon: Icons.select_all_rounded,
             label: '全选',
@@ -381,7 +413,7 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
             label: '清空',
             onPressed: selection.clearSelection,
           ),
-          Container(width: 1, height: 18, margin: const EdgeInsets.symmetric(horizontal: 8), color: palette.divider),
+          Container(width: 1, height: 22, margin: const EdgeInsets.symmetric(horizontal: 10), color: palette.divider),
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -405,16 +437,16 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
             style: FilledButton.styleFrom(
               backgroundColor: palette.accent,
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              minimumSize: const Size(0, 28),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              minimumSize: const Size(0, 34),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
             ),
             onPressed: () {
               final sel = context.read<Selection<AvesEntry>>();
               sel.clearSelection();
               sel.browse();
             },
-            child: const Text('完成', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            child: const Text('完成', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -424,21 +456,22 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
 
 class _CapsuleGroup extends StatelessWidget {
   final MacosPalette palette;
+  final double height;
   final List<Widget> children;
 
-  const _CapsuleGroup({required this.palette, required this.children});
+  const _CapsuleGroup({required this.palette, required this.height, required this.children});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 30,
+      height: height,
       decoration: BoxDecoration(
         color: palette.canvasBg,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: palette.divider, width: 0.8),
+        borderRadius: BorderRadius.circular(height / 2),
+        border: Border.all(color: palette.divider, width: 0.9),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(height / 2 - 1),
         child: Row(mainAxisSize: MainAxisSize.min, children: children),
       ),
     );
@@ -451,7 +484,7 @@ class _CapsuleDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(width: 0.8, height: 16, color: palette.divider);
+    return Container(width: 0.9, height: 20, color: palette.divider);
   }
 }
 
@@ -497,8 +530,8 @@ class _CapsuleIconState extends State<_CapsuleIcon> {
             key: widget.globalKey,
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
-            width: 32,
-            height: 30,
+            width: 42,
+            height: 40,
             color: widget.filledActive
                 ? (widget.activeBg ?? palette.accent)
                 : _hovered
@@ -506,7 +539,7 @@ class _CapsuleIconState extends State<_CapsuleIcon> {
                     : Colors.transparent,
             child: Icon(
               widget.icon,
-              size: 16,
+              size: 20,
               color: widget.filledActive ? Colors.white : (widget.iconColor ?? palette.primaryText),
             ),
           ),
@@ -553,18 +586,18 @@ class _CapsuleLayoutButtonState extends State<_CapsuleLayoutButton> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             curve: Curves.easeOutCubic,
-            width: 28,
-            margin: const EdgeInsets.symmetric(vertical: 3),
-            height: 24,
+            width: 36,
+            margin: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+            height: 30,
             decoration: BoxDecoration(
               color: widget.selected
                   ? palette.controlFill
                   : _hovered
                       ? palette.controlHover
                       : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(9),
             ),
-            child: Icon(widget.icon, size: 15, color: widget.selected ? palette.accent : palette.primaryText),
+            child: Icon(widget.icon, size: 18, color: widget.selected ? palette.accent : palette.primaryText),
           ),
         ),
       ),

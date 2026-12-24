@@ -6,6 +6,7 @@ import 'package:aves/widgets/about/app_ref.dart';
 import 'package:aves/widgets/aves_app.dart';
 import 'package:aves/widgets/common/basic/scaffold.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/settings/common/tiles/single_selection.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,13 +25,10 @@ class const VideoPlaybackPage({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AvesScaffold(
-      appBar: AppBar(
-        title: Text(l10n.settingsVideoPlaybackPageTitle),
-      ),
-      body: SafeArea(
-        child: ListView(
-          children: [
+    return SettingsSubPageFrame(
+      title: l10n.settingsVideoPlaybackPageTitle,
+      body: ListView(
+        children: [
             SettingsSelectionListTile<VideoAutoPlayMode>(
               values: VideoAutoPlayMode.values,
               getName: (context, v) => v.getName(context),
@@ -75,8 +73,7 @@ class const VideoPlaybackPage({super.key}) extends StatelessWidget {
                 tooltip: 'FAQ',
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

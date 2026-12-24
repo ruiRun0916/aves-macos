@@ -1,6 +1,7 @@
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/theme/text.dart';
 import 'package:aves/widgets/common/basic/list_tiles/common.dart';
+import 'package:aves/widgets/settings/common/macos_settings_widgets.dart';
 import 'package:aves/widgets/common/identity/aves_list_subtitle.dart';
 import 'package:aves/widgets/dialogs/selection_dialogs/common.dart';
 import 'package:aves/widgets/dialogs/selection_dialogs/multi_selection.dart';
@@ -25,6 +26,19 @@ class const SettingsMultiSelectionListTile<T>({
       selector: selector,
       builder: (context, current, child) {
         final subtitle = current.isEmpty ? noneSubtitle : current.map((v) => getName(context, v)).join(AText.separator);
+        if (isMacosDesktopSettings(context)) {
+          return MacosSettingsMultiSelectionRow<T>(
+            values: values,
+            getName: getName,
+            selector: selector,
+            onSelection: onSelection,
+            title: tileTitle,
+            noneSubtitle: noneSubtitle,
+            dialogTitle: dialogTitle,
+            optionLeadingBuilder: optionLeadingBuilder,
+            optionSubtitleBuilder: optionSubtitleBuilder,
+          );
+        }
         return ListTile(
           title: Text(tileTitle(context) ?? AText.valueNotAvailable),
           subtitle: subtitle != null ? AvesListSubtitle(subtitle) : null,

@@ -104,6 +104,7 @@ sealed class MacosMenuEntry<T> {
 class MacosMenuItem<T> extends MacosMenuEntry<T> {
   final T value;
   final String label;
+  final String? subtitle;
   final IconData? icon;
   final String? shortcut;
   final bool destructive;
@@ -113,6 +114,7 @@ class MacosMenuItem<T> extends MacosMenuEntry<T> {
   const MacosMenuItem({
     required this.value,
     required this.label,
+    this.subtitle,
     this.icon,
     this.shortcut,
     this.destructive = false,
@@ -304,6 +306,7 @@ class _MacosMenuItemRowState<T> extends State<_MacosMenuItemRow<T>> {
                 : palette.primaryText;
     final shortcutColor = active ? Colors.white.withValues(alpha: 0.85) : palette.secondaryText;
 
+    final hasSubtitle = item.subtitle != null && item.subtitle!.isNotEmpty;
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _hovered = true),
@@ -312,8 +315,8 @@ class _MacosMenuItemRowState<T> extends State<_MacosMenuItemRow<T>> {
         behavior: HitTestBehavior.opaque,
         onTap: enabled ? widget.onTap : null,
         child: Container(
-          height: 26,
-          padding: const EdgeInsets.symmetric(horizontal: 9),
+          constraints: BoxConstraints(minHeight: hasSubtitle ? 48 : 30),
+          padding: EdgeInsets.symmetric(horizontal: 10, vertical: hasSubtitle ? 6 : 4),
           decoration: BoxDecoration(
             color: bgColor,
             borderRadius: BorderRadius.circular(6),
@@ -321,24 +324,40 @@ class _MacosMenuItemRowState<T> extends State<_MacosMenuItemRow<T>> {
           child: Row(
             children: [
               SizedBox(
-                width: 18,
+                width: 20,
                 child: item.checked
-                    ? Icon(Icons.check_rounded, size: 14, color: fgColor)
+                    ? Icon(Icons.check_rounded, size: 16, color: fgColor)
                     : item.icon != null
-                        ? Icon(item.icon, size: 14, color: fgColor)
+                        ? Icon(item.icon, size: 15, color: fgColor)
                         : null,
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
-                  item.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w400,
-                    color: fgColor,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: hasSubtitle ? 14 : 13.5,
+                        fontWeight: hasSubtitle ? FontWeight.w500 : FontWeight.w400,
+                        color: fgColor,
+                      ),
+                    ),
+                    if (hasSubtitle)
+                      Text(
+                        item.subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: active ? Colors.white.withValues(alpha: 0.8) : palette.secondaryText,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               if (item.shortcut != null) ...[
@@ -346,7 +365,7 @@ class _MacosMenuItemRowState<T> extends State<_MacosMenuItemRow<T>> {
                 Text(
                   item.shortcut!,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 11.5,
                     color: shortcutColor,
                     fontWeight: FontWeight.w400,
                   ),
@@ -390,7 +409,7 @@ class MacosSegmentedControl<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MacosPalette.of(context);
     return Container(
-      height: 28,
+      height: 34,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: palette.segmentTrack,
@@ -441,8 +460,8 @@ class _MacosSegmentItemState<T> extends State<_MacosSegmentItem<T>> {
     Widget content = AnimatedContainer(
       duration: const Duration(milliseconds: 110),
       curve: Curves.easeOut,
-      padding: EdgeInsets.symmetric(horizontal: seg.label != null ? 10 : 8),
-      height: 24,
+      padding: EdgeInsets.symmetric(horizontal: seg.label != null ? 12 : 9),
+      height: 30,
       decoration: BoxDecoration(
         color: widget.selected
             ? palette.segmentThumb
@@ -463,13 +482,13 @@ class _MacosSegmentItemState<T> extends State<_MacosSegmentItem<T>> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (seg.icon != null) Icon(seg.icon, size: 15, color: fgColor),
+          if (seg.icon != null) Icon(seg.icon, size: 17, color: fgColor),
           if (seg.icon != null && seg.label != null) const SizedBox(width: 5),
           if (seg.label != null)
             Text(
               seg.label!,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 13.5,
                 fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w500,
                 color: fgColor,
               ),
@@ -512,7 +531,7 @@ class MacosToolbarButton extends StatefulWidget {
     this.onPressed,
     this.active = false,
     this.destructive = false,
-    this.size = 28,
+    this.size = 34,
   });
 
   @override
@@ -555,13 +574,13 @@ class _MacosToolbarButtonState extends State<MacosToolbarButton> {
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(widget.icon, size: 15, color: fgColor),
+          Icon(widget.icon, size: 19, color: fgColor),
           if (widget.label != null) ...[
             const SizedBox(width: 5),
             Text(
               widget.label!,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 14,
                 fontWeight: FontWeight.w500,
                 color: fgColor,
               ),
@@ -600,12 +619,14 @@ class _MacosToolbarButtonState extends State<MacosToolbarButton> {
 }
 
 class MacosSplitResizer extends StatefulWidget {
+  final VoidCallback? onDragStart;
   final ValueChanged<double> onDragDelta;
   final VoidCallback? onDragEnd;
   final VoidCallback? onReset;
 
   const MacosSplitResizer({
     super.key,
+    this.onDragStart,
     required this.onDragDelta,
     this.onDragEnd,
     this.onReset,
@@ -635,7 +656,10 @@ class _MacosSplitResizerState extends State<MacosSplitResizer> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) => setState(() => _dragging = true),
+        onHorizontalDragStart: (_) {
+          setState(() => _dragging = true);
+          widget.onDragStart?.call();
+        },
         onHorizontalDragUpdate: (details) => widget.onDragDelta(details.delta.dx),
         onHorizontalDragEnd: (_) {
           setState(() => _dragging = false);
@@ -890,4 +914,79 @@ void showMacosToast(BuildContext context, String message, {IconData? icon}) {
       entry.remove();
     }
   });
+}
+
+
+/// Circular macOS Photos-style sidebar toggle button near the traffic lights.
+class MacosSidebarToggleButton extends StatefulWidget {
+  final bool collapsed;
+  final VoidCallback onPressed;
+
+  const MacosSidebarToggleButton({
+    super.key,
+    required this.collapsed,
+    required this.onPressed,
+  });
+
+  @override
+  State<MacosSidebarToggleButton> createState() => _MacosSidebarToggleButtonState();
+}
+
+class _MacosSidebarToggleButtonState extends State<MacosSidebarToggleButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MacosPalette.of(context);
+    return Tooltip(
+      message: widget.collapsed ? '显示边栏' : '隐藏边栏',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() {
+          _hovered = false;
+          _pressed = false;
+        }),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
+          onTap: widget.onPressed,
+          child: AnimatedScale(
+            scale: _pressed ? 0.92 : 1.0,
+            duration: const Duration(milliseconds: 110),
+            curve: Curves.easeOutCubic,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOutCubic,
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _hovered ? (palette.isDark ? const Color(0xFF3A3A3E) : Colors.white) : (palette.isDark ? const Color(0xFF2C2C30) : Colors.white.withValues(alpha: 0.86)),
+                border: Border.all(
+                  color: _hovered ? palette.accent.withValues(alpha: 0.45) : palette.divider,
+                  width: 1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: palette.isDark ? 0.22 : 0.08),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Icon(
+                widget.collapsed ? Icons.view_sidebar_outlined : Icons.view_sidebar_rounded,
+                size: 20,
+                color: palette.primaryText,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
