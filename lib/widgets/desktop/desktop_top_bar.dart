@@ -1,10 +1,17 @@
+import 'dart:io';
+
+import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/filters/query.dart';
+import 'package:aves/model/selection.dart';
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/model/source/collection_lens.dart';
+import 'package:aves/model/source/collection_source.dart';
 import 'package:aves/services/macos/macos_folder_manager.dart';
 import 'package:aves/widgets/collection/collection_page.dart';
+import 'package:aves/widgets/collection/entry_set_action_delegate.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 class DesktopTopBar extends StatefulWidget {
@@ -57,6 +64,11 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
 
     final effectiveExtent = (currentExtent <= 0 ? 150.0 : currentExtent).clamp(72.0, 340.0);
     final filters = widget.collection.filters.where((f) => f is! QueryFilter || !f.live).toList();
+    final selection = context.watch<Selection<AvesEntry>>();
+
+    if (selection.isSelecting) {
+      return _buildBatchEditBar(context, theme, cs, selection);
+    }
 
     return Container(
       height: 52,
@@ -227,6 +239,25 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
             ),
           ),
 
+          // Multi-select edit mode toggle
+          Tooltip(
+            message: '多选编辑（批量移动 / 复制 / 打标 / 旋转 / 删除）',
+            child: IconButton(
+              icon: const Icon(Icons.checklist_rounded, size: 18),
+              onPressed: () => selection.select(),
+            ),
+          ),
+
+          // Quick Create Album Button
+          if (MacosFolderManager.instance.hasFolders)
+            Tooltip(
+              message: '新建相册',
+              child: IconButton(
+                icon: const Icon(Icons.create_new_folder_rounded, size: 18),
+                onPressed: () => _showQuickCreateAlbumDialog(context),
+              ),
+            ),
+
           // Quick Choose Folder Button
           Tooltip(
             message: '选择要访问的图片文件夹',
@@ -251,6 +282,122 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
         ],
       ),
     );
+  }
+
+  Widget _buildBatchEditBar(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme cs,
+    Selection<AvesEntry> selection,
+  ) {
+    final count = selection.selectedItemCount;
+    final hasSelection = count > 0;
+    final delegate = EntrySetActionDelegate();
+
+    Widget actionBtn(IconData icon, String label, EntrySetAction action, {Color? color}) {
+      return Tooltip(
+        message: label,
+        child: TextButton.icon(
+          style: TextButton.styleFrom(
+            foregroundColor: color ?? cs.onSurface,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            minimumSize: const Size(0, 32),
+          ),
+          onPressed: hasSelection ? () => delegate.onActionSelected(context, action) : null,
+          icon: Icon(icon, size: 16),
+          label: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+        ),
+      );
+    }
+
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withValues(alpha: 0.35),
+        border: Border(bottom: BorderSide(color: cs.primary.withValues(alpha: 0.35))),
+      ),
+      child: Row(
+        children: [
+          Text(
+            '已选 $count 项',
+            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.primary),
+          ),
+          const SizedBox(width: 10),
+          TextButton(
+            onPressed: () => selection.addToSelection(widget.collection.sortedEntries),
+            child: const Text('全选', style: TextStyle(fontSize: 12)),
+          ),
+          TextButton(
+            onPressed: selection.clearSelection,
+            child: const Text('清空', style: TextStyle(fontSize: 12)),
+          ),
+          const VerticalDivider(width: 16, indent: 12, endIndent: 12),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  actionBtn(Icons.drive_file_move_rounded, '移动到相册', EntrySetAction.move),
+                  actionBtn(Icons.copy_rounded, '复制到相册', EntrySetAction.copy),
+                  actionBtn(Icons.label_rounded, '标签', EntrySetAction.editTags),
+                  actionBtn(Icons.star_rounded, '评分', EntrySetAction.editRating),
+                  actionBtn(Icons.drive_file_rename_outline_rounded, '重命名', EntrySetAction.rename),
+                  actionBtn(Icons.rotate_right_rounded, '旋转', EntrySetAction.rotateCW),
+                  actionBtn(Icons.flip_rounded, '翻转', EntrySetAction.flip),
+                  actionBtn(Icons.favorite_rounded, '收藏', EntrySetAction.toggleFavourite),
+                  actionBtn(Icons.delete_outline_rounded, '删除', EntrySetAction.delete, color: cs.error),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              minimumSize: const Size(0, 32),
+            ),
+            onPressed: () => selection.browse(),
+            child: const Text('完成', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showQuickCreateAlbumDialog(BuildContext context) async {
+    final folders = MacosFolderManager.instance.folders;
+    if (folders.isEmpty) return;
+    final parent = folders.first;
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('新建相册'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: '在 ${p.basename(parent)} 下新建文件夹',
+            border: const OutlineInputBorder(),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(controller.text.trim()), child: const Text('创建')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty || !context.mounted) return;
+    final newPath = p.join(parent, name);
+    try {
+      await Directory(newPath).create(recursive: true);
+      if (context.mounted) {
+        context.read<CollectionSource>().createStoredAlbum(newPath);
+      }
+    } catch (_) {}
   }
 
   PopupMenuItem<SortFactor> _sortItem(SortFactor value, String label, SortFactor current) {

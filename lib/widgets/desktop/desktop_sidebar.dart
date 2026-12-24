@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:aves/model/favourites.dart';
 import 'package:aves/model/filters/covered/stored_album.dart';
 import 'package:aves/model/filters/covered/tag.dart';
@@ -262,18 +264,49 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
                     onTap: () => _navigateToFilters({TrashFilter.instance}),
                   ),
 
-                if (albums.isNotEmpty) ...[
+                if (folders.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  _sectionHeader(theme, '子文件夹 (${albums.length})'),
+                  Row(
+                    children: [
+                      Expanded(child: _sectionHeader(theme, '子文件夹 (${albums.length})')),
+                      Tooltip(
+                        message: '新建相册',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () => _showCreateAlbumDialog(context, parentFolder: folders.first),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.create_new_folder_rounded, size: 14, color: cs.primary),
+                                const SizedBox(width: 4),
+                                Text('新建', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: cs.primary)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (albums.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      child: Text('暂无子相册，点击右上角新建', style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                    ),
                   ...albums.map((album) {
                     final filter = StoredAlbumFilter(album, source.getStoredAlbumDisplayName(context, album));
-                    return _navItem(
-                      context: context,
-                      icon: Icons.folder_outlined,
-                      label: p.basename(album),
-                      count: source.albumEntryCount(filter),
-                      selected: _isFilterActive(filter),
-                      onTap: () => _navigateToFilters({filter}),
+                    return GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onSecondaryTapUp: (details) => _showAlbumContextMenu(context, album, details.globalPosition),
+                      child: _navItem(
+                        context: context,
+                        icon: Icons.folder_outlined,
+                        label: p.basename(album),
+                        count: source.albumEntryCount(filter),
+                        selected: _isFilterActive(filter),
+                        onTap: () => _navigateToFilters({filter}),
+                      ),
                     );
                   }),
                 ],
@@ -363,6 +396,106 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
         ],
       ),
     );
+  }
+
+  Future<void> _showCreateAlbumDialog(BuildContext context, {required String parentFolder}) async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('新建相册'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('将在 ${p.basename(parentFolder)} 下创建文件夹：', style: Theme.of(ctx).textTheme.bodySmall),
+            const SizedBox(height: 10),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: '输入相册名称',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(controller.text.trim()), child: const Text('创建')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty || !context.mounted) return;
+
+    final newPath = p.join(parentFolder, name);
+    try {
+      await Directory(newPath).create(recursive: true);
+      if (context.mounted) {
+        context.read<CollectionSource>().createStoredAlbum(newPath);
+      }
+      setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> _showAlbumContextMenu(BuildContext context, String albumPath, Offset globalPosition) async {
+    final chosen = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(globalPosition.dx, globalPosition.dy, globalPosition.dx + 1, globalPosition.dy + 1),
+      items: const [
+        PopupMenuItem(value: 'new_sub', child: Text('新建子相册...')),
+        PopupMenuItem(value: 'rename', child: Text('重命名相册...')),
+        PopupMenuItem(value: 'finder', child: Text('在访达中显示')),
+        PopupMenuDivider(),
+        PopupMenuItem(value: 'delete_empty', child: Text('删除空相册')),
+      ],
+    );
+    if (chosen == null || !context.mounted) return;
+
+    switch (chosen) {
+      case 'new_sub':
+        await _showCreateAlbumDialog(context, parentFolder: albumPath);
+      case 'rename':
+        final controller = TextEditingController(text: p.basename(albumPath));
+        final newName = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('重命名相册'),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+              onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
+              FilledButton(onPressed: () => Navigator.of(ctx).pop(controller.text.trim()), child: const Text('确定')),
+            ],
+          ),
+        );
+        controller.dispose();
+        if (newName != null && newName.isNotEmpty && newName != p.basename(albumPath)) {
+          final destPath = p.join(p.dirname(albumPath), newName);
+          try {
+            await Directory(albumPath).rename(destPath);
+            await widget.onFoldersChanged();
+          } catch (_) {}
+        }
+      case 'finder':
+        await appService.open(albumPath, 'inode/directory', forceChooser: false);
+      case 'delete_empty':
+        try {
+          final dir = Directory(albumPath);
+          if (dir.existsSync() && dir.listSync().isEmpty) {
+            await dir.delete();
+            await widget.onFoldersChanged();
+          } else if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('相册不为空，无法直接删除')));
+          }
+        } catch (_) {}
+    }
   }
 
   Widget _sectionHeader(ThemeData theme, String title) {

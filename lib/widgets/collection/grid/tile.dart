@@ -93,6 +93,14 @@ class const InteractiveTile({
         PopupMenuItem(value: 'fav', child: Text(isFav ? '取消收藏' : '收藏')),
         PopupMenuItem(value: 'select', child: Text(isSelected ? '取消选中' : '选中')),
         const PopupMenuDivider(),
+        const PopupMenuItem(value: 'move', child: Text('移动到相册...')),
+        const PopupMenuItem(value: 'copy', child: Text('复制到相册...')),
+        const PopupMenuItem(value: 'rename', child: Text('重命名...')),
+        const PopupMenuItem(value: 'tags', child: Text('编辑标签...')),
+        const PopupMenuItem(value: 'rating', child: Text('评分...')),
+        const PopupMenuItem(value: 'rotate', child: Text('顺时针旋转 90°')),
+        const PopupMenuItem(value: 'flip', child: Text('水平翻转')),
+        const PopupMenuDivider(),
         const PopupMenuItem(value: 'finder', child: Text('在访达中显示')),
         const PopupMenuItem(value: 'copy_path', child: Text('复制文件路径')),
         const PopupMenuDivider(),
@@ -101,6 +109,7 @@ class const InteractiveTile({
     );
 
     if (chosen == null || !context.mounted) return;
+    final delegate = EntryActionDelegate(entry, entry, collection);
     switch (chosen) {
       case 'open':
         OpenViewerNotification(entry).dispatch(context);
@@ -112,12 +121,25 @@ class const InteractiveTile({
         }
       case 'select':
         selection.toggleSelection(entry);
+      case 'move':
+        delegate.onActionSelected(context, EntryAction.move);
+      case 'copy':
+        delegate.onActionSelected(context, EntryAction.copy);
+      case 'rename':
+        delegate.onActionSelected(context, EntryAction.rename);
+      case 'tags':
+        delegate.onActionSelected(context, EntryAction.editTags);
+      case 'rating':
+        delegate.onActionSelected(context, EntryAction.editRating);
+      case 'rotate':
+        delegate.onActionSelected(context, EntryAction.rotateCW);
+      case 'flip':
+        delegate.onActionSelected(context, EntryAction.flip);
       case 'finder':
         await appService.shareSingle(entry.uri, entry.mimeType);
       case 'copy_path':
         await appService.copyToClipboard(text: entry.path ?? entry.uri);
       case 'delete':
-        final delegate = EntryActionDelegate(entry, entry, collection);
         delegate.onActionSelected(context, EntryAction.delete);
     }
   }

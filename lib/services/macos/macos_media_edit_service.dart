@@ -6,6 +6,7 @@ import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/entry/extensions/keys.dart';
 import 'package:aves/services/common/image_op_events.dart';
 import 'package:aves/services/macos/macos_image_header.dart';
+import 'package:aves/services/macos/macos_metadata_service.dart';
 import 'package:aves/services/media/enums.dart';
 import 'package:aves/services/media/media_edit_service.dart';
 import 'package:path/path.dart' as p;
@@ -99,6 +100,7 @@ class MacosMediaEditService implements MediaEditService {
               await srcFile.copy(destPath);
               await srcFile.delete();
             }
+            MacosMetadataStore.instance.migratePath(srcPath, destPath);
           }
           final stat = await File(destPath).stat();
           yield MoveOpEvent(
@@ -147,6 +149,7 @@ class MacosMediaEditService implements MediaEditService {
       final destPath = p.join(p.dirname(srcPath), newName);
       try {
         await File(srcPath).rename(destPath);
+        MacosMetadataStore.instance.migratePath(srcPath, destPath);
         final stat = await File(destPath).stat();
         yield MoveOpEvent(
           success: true,
