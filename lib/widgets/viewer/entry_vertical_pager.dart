@@ -310,43 +310,33 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
         );
       }
 
-      // handle mouse wheel & always-accessible macOS back / prev / next chrome
+      // handle mouse wheel & hover prev/next arrows (back button is rendered above blur overlay in EntryViewerStack)
       child = Listener(
         onPointerSignal: _onPointerSignal,
-        child: Platform.isMacOS
+        child: Platform.isMacOS && hasCollection
             ? Stack(
                 children: [
                   child,
-                  // Top-left clickable Back/Exit button (always accessible on macOS)
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    child: _DesktopViewerBackButton(
-                      onPressed: () => Navigator.maybeOf(context)?.pop(),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: _DesktopViewerNavButton(
+                        icon: Icons.chevron_left_rounded,
+                        onPressed: () => _goToHorizontalPage(-1, animate: false),
+                      ),
                     ),
                   ),
-                  if (hasCollection) ...[
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 16),
-                        child: _DesktopViewerNavButton(
-                          icon: Icons.chevron_left_rounded,
-                          onPressed: () => _goToHorizontalPage(-1, animate: false),
-                        ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 16),
+                      child: _DesktopViewerNavButton(
+                        icon: Icons.chevron_right_rounded,
+                        onPressed: () => _goToHorizontalPage(1, animate: false),
                       ),
                     ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 16),
-                        child: _DesktopViewerNavButton(
-                          icon: Icons.chevron_right_rounded,
-                          onPressed: () => _goToHorizontalPage(1, animate: false),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ],
               )
             : child,
@@ -561,63 +551,6 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
         }
       }
     }
-  }
-}
-
-class _DesktopViewerBackButton extends StatefulWidget {
-  final VoidCallback onPressed;
-
-  const _DesktopViewerBackButton({required this.onPressed});
-
-  @override
-  State<_DesktopViewerBackButton> createState() => _DesktopViewerBackButtonState();
-}
-
-class _DesktopViewerBackButtonState extends State<_DesktopViewerBackButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Tooltip(
-        message: '返回图库 (Esc / Space)',
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          decoration: BoxDecoration(
-            color: _hovered ? Colors.black.withValues(alpha: 0.82) : Colors.black.withValues(alpha: 0.50),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: _hovered ? 0.35 : 0.16),
-              width: 1,
-            ),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: widget.onPressed,
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.arrow_back_rounded, color: Colors.white, size: 18),
-                    SizedBox(width: 4),
-                    Text(
-                      '返回',
-                      style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

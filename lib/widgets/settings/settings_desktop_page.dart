@@ -2,12 +2,25 @@ import 'package:aves/model/settings/settings.dart';
 import 'package:aves/model/source/collection_source.dart';
 import 'package:aves/services/common/services.dart';
 import 'package:aves/services/macos/macos_folder_manager.dart';
+import 'package:aves/widgets/settings/common/tiles/sub_page.dart';
 import 'package:aves/widgets/settings/settings_definition.dart';
 import 'package:aves/widgets/settings/settings_page.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
+
+class _SubPageEntry {
+  final String title;
+  final String routeName;
+  final WidgetBuilder builder;
+
+  const _SubPageEntry({
+    required this.title,
+    required this.routeName,
+    required this.builder,
+  });
+}
 
 class SettingsDesktopPage extends StatefulWidget {
   const SettingsDesktopPage({super.key});
@@ -20,6 +33,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
   static const String _foldersKey = '__macos_folders__';
 
   String _selectedKey = _foldersKey;
+  final List<_SubPageEntry> _subPageStack = [];
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   final MacosFolderManager _folderManager = MacosFolderManager.instance;
@@ -42,6 +56,24 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
     if (mounted) setState(() {});
   }
 
+  void _selectCategory(String key) {
+    setState(() {
+      _selectedKey = key;
+      _subPageStack.clear();
+    });
+  }
+
+  void _openInlineSubPage(String title, String routeName, WidgetBuilder builder) {
+    setState(() {
+      _subPageStack.add(_SubPageEntry(title: title, routeName: routeName, builder: builder));
+    });
+  }
+
+  void _popInlineSubPage() {
+    if (_subPageStack.isEmpty) return;
+    setState(() => _subPageStack.removeLast());
+  }
+
   Future<void> _reloadLibrary() async {
     final source = context.read<CollectionSource>();
     await localMediaDb.clearEntries();
@@ -55,12 +87,13 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
     final cs = theme.colorScheme;
     final sections = SettingsPage.sections;
     final selectedSection = sections.where((s) => s.key == _selectedKey).firstOrNull;
+    final activeSubPage = _subPageStack.isNotEmpty ? _subPageStack.last : null;
 
     return Scaffold(
       backgroundColor: cs.surface,
       body: Column(
         children: [
-          // Desktop Top Bar with explicit Back Arrow + Search
+          // Desktop Top Bar
           Container(
             height: 52,
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -75,57 +108,68 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     minimumSize: const Size(0, 32),
                   ),
-                  onPressed: () => Navigator.maybeOf(context)?.pop(),
+                  onPressed: () {
+                    if (_subPageStack.isNotEmpty) {
+                      _popInlineSubPage();
+                    } else {
+                      Navigator.maybeOf(context)?.pop();
+                    }
+                  },
                   icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                  label: const Text('返回图库', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  label: Text(
+                    _subPageStack.isNotEmpty ? '返回上一级' : '返回图库',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
                 ),
                 const SizedBox(width: 14),
                 Text(
-                  '设置',
+                  activeSubPage != null
+                      ? '${selectedSection?.title(context) ?? "设置"}  /  ${activeSubPage.title}'
+                      : '设置',
                   style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const Spacer(),
-                SizedBox(
-                  width: 220,
-                  height: 32,
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
-                    style: const TextStyle(fontSize: 12.5),
-                    decoration: InputDecoration(
-                      hintText: '筛选设置项...',
-                      hintStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-                      prefixIcon: Icon(Icons.search_rounded, size: 16, color: cs.onSurfaceVariant),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              padding: EdgeInsets.zero,
-                              icon: const Icon(Icons.close_rounded, size: 14),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            )
-                          : null,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 6),
-                      filled: true,
-                      fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide.none,
+                if (activeSubPage == null)
+                  SizedBox(
+                    width: 220,
+                    height: 32,
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                      style: const TextStyle(fontSize: 12.5),
+                      decoration: InputDecoration(
+                        hintText: '筛选设置项...',
+                        hintStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                        prefixIcon: Icon(Icons.search_rounded, size: 16, color: cs.onSurfaceVariant),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                padding: EdgeInsets.zero,
+                                icon: const Icon(Icons.close_rounded, size: 14),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                        filled: true,
+                        fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide.none,
+                        ),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
 
-          // Master-Detail 2-Column Body
+          // Master-Detail 2-Column Body (Left sidebar ALWAYS stays visible even on 2nd/3rd-level pages!)
           Expanded(
             child: Row(
               children: [
-                // Left Category Sidebar
                 Container(
                   width: 230,
                   color: cs.surfaceContainerLow,
@@ -137,7 +181,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                         icon: const Icon(Icons.folder_special_rounded, size: 18),
                         title: '文件夹与图库',
                         selected: _selectedKey == _foldersKey,
-                        onTap: () => setState(() => _selectedKey = _foldersKey),
+                        onTap: () => _selectCategory(_foldersKey),
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
@@ -150,7 +194,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                           icon: Transform.scale(scale: 0.85, child: section.icon(context)),
                           title: section.title(context),
                           selected: isSelected,
-                          onTap: () => setState(() => _selectedKey = section.key),
+                          onTap: () => _selectCategory(section.key),
                         );
                       }),
                     ],
@@ -158,15 +202,28 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                 ),
                 VerticalDivider(width: 1, thickness: 1, color: cs.outlineVariant.withValues(alpha: 0.45)),
 
-                // Right Content Panel
+                // Right Content Panel with inline DesktopSettingsNavScope
                 Expanded(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 760),
-                      child: _selectedKey == _foldersKey || selectedSection == null
-                          ? _buildFoldersPanel(context)
-                          : _buildSectionPanel(context, selectedSection),
+                  child: DesktopSettingsNavScope(
+                    openSubPage: _openInlineSubPage,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 130),
+                      transitionBuilder: (child, anim) => FadeTransition(opacity: anim, child: child),
+                      child: activeSubPage != null
+                          ? KeyedSubtree(
+                              key: ValueKey('sub:${activeSubPage.routeName}:${_subPageStack.length}'),
+                              child: _buildInlineSubPageWrapper(context, activeSubPage),
+                            )
+                          : Align(
+                              key: ValueKey('root:$_selectedKey'),
+                              alignment: Alignment.topCenter,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 760),
+                                child: _selectedKey == _foldersKey || selectedSection == null
+                                    ? _buildFoldersPanel(context)
+                                    : _buildSectionPanel(context, selectedSection),
+                              ),
+                            ),
                     ),
                   ),
                 ),
@@ -175,6 +232,61 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildInlineSubPageWrapper(BuildContext context, _SubPageEntry entry) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        // Breadcrumb bar inside right panel for instant 1-click return
+        Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          decoration: BoxDecoration(
+            color: cs.surface,
+            border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.35))),
+          ),
+          child: Row(
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: _popInlineSubPage,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.chevron_left_rounded, size: 18, color: cs.primary),
+                      Text(
+                        '返回上一级',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: cs.primary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text('/', style: TextStyle(color: cs.onSurfaceVariant)),
+              const SizedBox(width: 8),
+              Text(
+                entry.title,
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: cs.onSurface),
+              ),
+            ],
+          ),
+        ),
+        // Embedded sub-page content (no full-screen push!)
+        Expanded(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 820),
+              child: Builder(builder: entry.builder),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:aves/app_mode.dart';
@@ -291,6 +292,18 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
                           const SideGestureAreaProtector(),
                           const BottomGestureAreaProtector(),
                         ]);
+
+                        if (Platform.isMacOS) {
+                          children.add(
+                            Positioned(
+                              top: 10,
+                              left: 10,
+                              child: _MacosViewerBackButton(
+                                onPressed: () => Navigator.maybeOf(context)?.pop(),
+                              ),
+                            ),
+                          );
+                        }
                       }
 
                       return BackdropGroup(
@@ -1049,5 +1062,69 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
         (route) => false,
       );
     }
+  }
+}
+
+class _MacosViewerBackButton extends StatefulWidget {
+  final VoidCallback onPressed;
+
+  const _MacosViewerBackButton({required this.onPressed});
+
+  @override
+  State<_MacosViewerBackButton> createState() => _MacosViewerBackButtonState();
+}
+
+class _MacosViewerBackButtonState extends State<_MacosViewerBackButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Tooltip(
+        message: '返回图库 (Esc / Space)',
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          decoration: BoxDecoration(
+            color: _hovered ? const Color(0xEC000000) : const Color(0xC2000000),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: _hovered ? 0.50 : 0.24),
+              width: 1,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x45000000),
+                blurRadius: 8,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: widget.onPressed,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.arrow_back_rounded, color: Colors.white, size: 17),
+                    SizedBox(width: 4),
+                    Text(
+                      '返回',
+                      style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
