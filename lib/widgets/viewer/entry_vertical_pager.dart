@@ -137,7 +137,7 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
       return true;
     }
     if (key == LogicalKeyboardKey.escape) {
-      Navigator.maybeOf(context)?.pop();
+      Navigator.maybeOf(context)?.pop<AvesEntry?>(entry);
       return true;
     }
     if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyI) {
@@ -161,7 +161,7 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
       if (_entry != null && _entry.isVideo) {
         _onPlayPauseIntent(const PlayPauseIntent.toggle());
       } else {
-        Navigator.maybeOf(context)?.pop();
+        Navigator.maybeOf(context)?.pop<AvesEntry?>(entry);
       }
       return true;
     }

@@ -22,6 +22,7 @@ import 'package:aves/widgets/common/action_mixins/feedback.dart';
 import 'package:aves/widgets/common/basic/insets.dart';
 import 'package:aves/widgets/common/behaviour/routes.dart';
 import 'package:aves/widgets/common/providers/viewer_entry_provider.dart';
+import 'package:aves/widgets/desktop/macos_viewer_chrome.dart';
 import 'package:aves/widgets/home/home_page.dart';
 import 'package:aves/widgets/viewer/action/video_action_delegate.dart';
 import 'package:aves/widgets/viewer/controls/controller.dart';
@@ -68,6 +69,7 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
   final ValueNotifier<bool> _overlayVisible = ValueNotifier(true);
   final ValueNotifier<bool> _viewLocked = ValueNotifier(false);
   final ValueNotifier<bool> _overlayExpandedNotifier = ValueNotifier(false);
+  bool _showMacosInspector = false;
   late AnimationController _verticalPageAnimationController, _overlayAnimationController;
   late CurvedAnimation _overlayButtonScaleAnimation, _overlayVideoControlScaleAnimation, _overlayOpacityAnimation, _overlayTopOffsetAnimation;
   late Animation<Offset> _overlayTopOffsetTween;
@@ -282,27 +284,37 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
                             ),
                             _buildViewerLockedBottomOverlay(),
                           ]);
+                        } else if (Platform.isMacOS) {
+                          // Unified Apple macOS Photos viewer chrome (replaces Android overlays + floating pill)
+                          children.add(
+                            ValueListenableBuilder<AvesEntry?>(
+                              valueListenable: entryNotifier,
+                              builder: (context, mainEntry, _) {
+                                if (mainEntry == null) return const SizedBox.shrink();
+                                return MacosViewerChrome(
+                                  entries: entries,
+                                  index: _currentEntryIndex.clamp(0, max(0, entries.length - 1)),
+                                  entry: mainEntry,
+                                  collection: collection,
+                                  overlayAnimation: _overlayOpacityAnimation,
+                                  showInspector: _showMacosInspector,
+                                  onToggleInspector: () => setState(() => _showMacosInspector = !_showMacosInspector),
+                                  onClose: _popVisual,
+                                );
+                              },
+                            ),
+                          );
                         } else {
-                          // regular overlay
+                          // regular mobile overlay
                           children.addAll(_buildOverlays(availableSize).map(_decorateOverlay));
                         }
 
-                        children.addAll([
-                          const TopGestureAreaProtector(),
-                          const SideGestureAreaProtector(),
-                          const BottomGestureAreaProtector(),
-                        ]);
-
-                        if (Platform.isMacOS) {
-                          children.add(
-                            Positioned(
-                              top: 12,
-                              left: 88,
-                              child: _MacosViewerBackButton(
-                                onPressed: () => Navigator.maybeOf(context)?.pop(),
-                              ),
-                            ),
-                          );
+                        if (!Platform.isMacOS) {
+                          children.addAll([
+                            const TopGestureAreaProtector(),
+                            const SideGestureAreaProtector(),
+                            const BottomGestureAreaProtector(),
+                          ]);
                         }
                       }
 
@@ -650,7 +662,11 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
     } else if (notification is PopVisualNotification) {
       _popVisual();
     } else if (notification is ShowInfoPageNotification) {
-      _goToVerticalPage(infoPage);
+      if (Platform.isMacOS) {
+        setState(() => _showMacosInspector = !_showMacosInspector);
+      } else {
+        _goToVerticalPage(infoPage);
+      }
     } else if (notification is ShowPreviousEntryNotification) {
       _goToHorizontalPageByDelta(delta: -1, animate: notification.animate);
     } else if (notification is ShowNextEntryNotification) {
@@ -885,7 +901,9 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
     if (Navigator.canPop(context)) {
       Future<void> pop() async {
         await _onLeave();
-        Navigator.maybeOf(context)?.pop();
+        if (mounted) {
+          Navigator.maybeOf(context)?.pop<AvesEntry?>(entryNotifier.value);
+        }
       }
 
       // closing hero, with viewer as source
@@ -1062,69 +1080,5 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
         (route) => false,
       );
     }
-  }
-}
-
-class _MacosViewerBackButton extends StatefulWidget {
-  final VoidCallback onPressed;
-
-  const _MacosViewerBackButton({required this.onPressed});
-
-  @override
-  State<_MacosViewerBackButton> createState() => _MacosViewerBackButtonState();
-}
-
-class _MacosViewerBackButtonState extends State<_MacosViewerBackButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Tooltip(
-        message: '返回图库 (Esc / Space)',
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          decoration: BoxDecoration(
-            color: _hovered ? const Color(0xEC000000) : const Color(0xC2000000),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: _hovered ? 0.50 : 0.24),
-              width: 1,
-            ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x45000000),
-                blurRadius: 8,
-                offset: Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: widget.onPressed,
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.arrow_back_rounded, color: Colors.white, size: 17),
-                    SizedBox(width: 4),
-                    Text(
-                      '返回',
-                      style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

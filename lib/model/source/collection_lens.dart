@@ -188,6 +188,18 @@ class CollectionLens with ChangeNotifier {
     _onFilterChanged();
   }
 
+  /// Atomically swaps top-level filters in-place without destroying the route or shell.
+  void replaceFilters(Set<CollectionFilter> newFilters, {bool keepLiveQuery = false}) {
+    final liveQueries = keepLiveQuery ? filters.where((v) => v is QueryFilter && v.live).toList() : const <CollectionFilter>[];
+    final nextSet = {...newFilters, ...liveQueries};
+    if (filters.length == nextSet.length && filters.containsAll(nextSet)) return;
+    filters
+      ..clear()
+      ..addAll(nextSet);
+    _updateLayoutFactors();
+    _onFilterChanged();
+  }
+
   void _onFilterChanged() {
     refresh();
     filterChangeNotifier.notify();
@@ -410,7 +422,7 @@ class CollectionLens with ChangeNotifier {
     sortFactor = settings.getEffectiveCollectionSortFactor(_filters);
     sortReverse = settings.getEffectiveCollectionSortReverse(_filters);
     sortRandomSeed = settings.collectionSortRandomSeed;
-    sectionFactor = Platform.isMacOS && sortFactor == SortFactor.date ? EntrySectionFactor.month : settings.getEffectiveCollectionSectionFactor(_filters);
+    sectionFactor = settings.getEffectiveCollectionSectionFactor(_filters);
     calendar = settings.calendar;
   }
 

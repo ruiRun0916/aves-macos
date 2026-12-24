@@ -63,7 +63,25 @@ class Selection<T> extends ChangeNotifier {
   }
 
   void clearSelection() {
+    if (_selectedItems.isEmpty) return;
     _selectedItems.clear();
+    notifyListeners();
+  }
+
+  /// Atomically replaces the current selection (used by macOS desktop single-click / arrow navigation).
+  void setSelection(Iterable<T> items) {
+    final expanded = _expandToSelectableItems(items).toSet();
+    if (expanded.isEmpty) {
+      browse();
+      return;
+    }
+    if (_isSelecting && _selectedItems.length == expanded.length && _selectedItems.containsAll(expanded)) {
+      return;
+    }
+    _isSelecting = true;
+    _selectedItems
+      ..clear()
+      ..addAll(expanded);
     notifyListeners();
   }
 

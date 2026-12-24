@@ -27,7 +27,7 @@ class const SectionHeader<T>({
   static final trailingMargin = const EdgeInsetsDirectional.only(start: 8) + widgetSpanAlignmentMargin;
   static EdgeInsets get margin => Platform.isMacOS ? const EdgeInsets.symmetric(vertical: 0, horizontal: 8) : const EdgeInsets.symmetric(vertical: 0, horizontal: 8);
   static EdgeInsets get padding => Platform.isMacOS
-      ? const EdgeInsets.only(left: 6, right: 8, top: 22, bottom: 10)
+      ? const EdgeInsets.only(left: 10, right: 8, top: 18, bottom: 8)
       : const EdgeInsets.symmetric(vertical: 16, horizontal: 8);
   static const widgetSpanAlignment = PlaceholderAlignment.middle;
 
@@ -57,7 +57,7 @@ class const SectionHeader<T>({
         child: Text.rich(
           TextSpan(
             children: [
-              if (!Platform.isMacOS || leading != null || context.watch<Selection<T>>().isSelecting)
+              if (!Platform.isMacOS || leading != null)
               WidgetSpan(
                 alignment: widgetSpanAlignment,
                 child: Theme(
@@ -185,9 +185,9 @@ class const SectionHeader<T>({
     final defaultTextHeight = DefaultTextStyle.of(context).style.height;
     if (Platform.isMacOS) {
       return TextStyle(
-        fontSize: 24,
+        fontSize: 20,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.3,
+        letterSpacing: -0.25,
         height: 1.2,
       );
     }

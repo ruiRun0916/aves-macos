@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:aves/model/settings/defaults.dart';
 import 'package:aves_model/aves_model.dart';
 
@@ -38,7 +40,7 @@ mixin ViewerSettings on SettingsAccess {
 
   set showOverlayShootingDetails(bool newValue) => set(SettingKeys.showOverlayShootingDetailsKey, newValue);
 
-  bool get showOverlayThumbnailPreview => getBool(SettingKeys.showOverlayThumbnailPreviewKey) ?? SettingsDefaults.showOverlayThumbnailPreview;
+  bool get showOverlayThumbnailPreview => getBool(SettingKeys.showOverlayThumbnailPreviewKey) ?? (Platform.isMacOS ? true : SettingsDefaults.showOverlayThumbnailPreview);
 
   set showOverlayThumbnailPreview(bool newValue) => set(SettingKeys.showOverlayThumbnailPreviewKey, newValue);
 

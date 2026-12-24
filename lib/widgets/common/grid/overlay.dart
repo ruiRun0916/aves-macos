@@ -16,6 +16,47 @@ class const GridItemSelectionOverlay<T>({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    // Authentic Apple macOS Photos selection rendering:
+    // - Unselected tiles stay 100% clean (no dark circles cluttering the art)
+    // - Selected tile shows a crisp 3px Apple Blue outline
+    // - Multi-select (2+ items) additionally shows a sleek blue checkmark badge in top-right
+    if (Platform.isMacOS) {
+      final (isSelected, showCheckBadge) = context.select<Selection<T>, (bool, bool)>(
+        (s) => (s.isSelecting && s.isSelected({item}), s.selectedItemCount >= 2),
+      );
+      if (!isSelected) return const SizedBox.shrink();
+
+      final accent = MacosPalette.of(context).accent;
+      return IgnorePointer(
+        child: Container(
+          alignment: Alignment.topRight,
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            border: Border.all(color: accent, width: 3),
+            borderRadius: borderRadius,
+          ),
+          child: showCheckBadge
+              ? Container(
+                  width: 19,
+                  height: 19,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: accent,
+                    border: Border.all(color: Colors.white, width: 1.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                  child: const Icon(Icons.check_rounded, size: 12.5, color: Colors.white),
+                )
+              : null,
+        ),
+      );
+    }
+
     final duration = context.select<DurationsData, Duration>((v) => v.formTransition);
     final isSelecting = context.select<Selection<T>, bool>((selection) => selection.isSelecting);
     final selectableCount = context.select<Selection<T>, int>((selection) => selection.countSelectable({item}));
@@ -38,16 +79,11 @@ class const GridItemSelectionOverlay<T>({
                       scale: animation,
                       child: child,
                     ),
-                    child: Platform.isMacOS
-                        ? _MacosSelectionBadge(
-                            key: ValueKey(selectedRatio == 1),
-                            selected: selectedRatio == 1,
-                          )
-                        : OverlayIcon(
-                            key: ValueKey(selectedRatio == 1),
-                            icon: selectedRatio == 1 ? AIcons.selected : AIcons.unselected,
-                            margin: EdgeInsets.zero,
-                          ),
+                    child: OverlayIcon(
+                      key: ValueKey(selectedRatio == 1),
+                      icon: selectedRatio == 1 ? AIcons.selected : AIcons.unselected,
+                      margin: EdgeInsets.zero,
+                    ),
                   ),
                 );
               },
@@ -60,19 +96,10 @@ class const GridItemSelectionOverlay<T>({
     switch (selectedRatio) {
       case 0:
         return BoxDecoration(
-          // define transparency to lerp to target color when selected
           color: Colors.transparent,
           borderRadius: borderRadius,
         );
       case 1:
-        if (Platform.isMacOS) {
-          final accent = MacosPalette.of(context).accent;
-          return BoxDecoration(
-            color: accent.withValues(alpha: 0.14),
-            border: Border.all(color: accent, width: 3),
-            borderRadius: borderRadius,
-          );
-        }
         return BoxDecoration(
           color: _getSelectionColor(context),
           borderRadius: borderRadius,
@@ -94,31 +121,4 @@ class const GridItemSelectionOverlay<T>({
   }
 
   Color _getSelectionColor(BuildContext context) => Theme.of(context).colorScheme.primary.withValues(alpha: .6);
-}
-
-class _MacosSelectionBadge extends StatelessWidget {
-  final bool selected;
-
-  const _MacosSelectionBadge({super.key, required this.selected});
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = MacosPalette.of(context).accent;
-    return Container(
-      width: 20,
-      height: 20,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: selected ? accent : Colors.black.withValues(alpha: 0.32),
-        border: Border.all(color: Colors.white, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 4,
-          ),
-        ],
-      ),
-      child: selected ? const Icon(Icons.check_rounded, size: 13, color: Colors.white) : null,
-    );
-  }
 }

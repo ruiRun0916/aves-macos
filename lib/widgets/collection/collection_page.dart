@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:aves/app_mode.dart';
 import 'package:aves/model/entry/entry.dart';
+import 'package:aves/model/favourites.dart';
 import 'package:aves/model/filters/filters.dart';
 import 'package:aves/model/filters/query.dart';
 import 'package:aves/model/filters/trash.dart';
@@ -18,12 +19,6 @@ import 'package:aves/view/view.dart';
 import 'package:aves/widgets/collection/collection_grid.dart';
 import 'package:aves/widgets/collection/entry_set_action_delegate.dart';
 import 'package:aves/widgets/collection/selection_bar.dart';
-import 'package:aves/widgets/desktop/desktop_inspector.dart';
-import 'package:aves/widgets/desktop/desktop_sidebar.dart';
-import 'package:aves/widgets/desktop/desktop_top_bar.dart';
-import 'package:aves/widgets/desktop/macos_drag_controller.dart';
-import 'package:aves/widgets/desktop/macos_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:aves/widgets/common/bars/bottom_bar/bottom_bar.dart';
 import 'package:aves/widgets/common/bars/bottom_bar/common.dart';
 import 'package:aves/widgets/common/basic/draggable_scrollbar/notifications.dart';
@@ -32,21 +27,28 @@ import 'package:aves/widgets/common/basic/scaffold.dart';
 import 'package:aves/widgets/common/behaviour/pop/double_back.dart';
 import 'package:aves/widgets/common/behaviour/pop/scope.dart';
 import 'package:aves/widgets/common/behaviour/pop/tv_navigation.dart';
-import 'package:aves/widgets/common/behaviour/routes.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
 import 'package:aves/widgets/common/identity/aves_fab.dart';
 import 'package:aves/widgets/common/providers/query_provider.dart';
 import 'package:aves/widgets/common/providers/selection_provider.dart';
+import 'package:aves/widgets/common/tile_extent_controller.dart';
+import 'package:aves/widgets/desktop/desktop_inspector.dart';
+import 'package:aves/widgets/desktop/desktop_sidebar.dart';
+import 'package:aves/widgets/desktop/desktop_top_bar.dart';
+import 'package:aves/widgets/desktop/macos_drag_controller.dart';
+import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/navigation/drawer/app_drawer.dart';
 import 'package:aves/widgets/navigation/nav_bar.dart';
 import 'package:aves/widgets/navigation/nav_item_state.dart';
 import 'package:aves/widgets/navigation/tv_rail.dart';
+import 'package:aves/widgets/settings/settings_page.dart';
 import 'package:aves/widgets/viewer/entry_viewer_page.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class const CollectionRouteSettings({final Set<CollectionFilter>? filters}) extends RouteSettings {
   this : super(name: CollectionPage.routeName);
@@ -79,12 +81,23 @@ class const CollectionPage({
     );
   }
 
+  /// On macOS, navigates IN-PLACE inside the persistent desktop shell (zero sidebar flicker,
+  /// preserves expanded album tree & history stack) instead of destroying the window route.
   static void goToTopLevel({
     required BuildContext context,
     required CollectionSource source,
     required Set<CollectionFilter?>? filters,
     EntryPredicate? highlightTest,
   }) {
+    if (Platform.isMacOS && _CollectionPageState._activeDesktopState != null && _CollectionPageState._activeDesktopState!.mounted) {
+      final nav = Navigator.maybeOf(context);
+      nav?.popUntil((route) => route.isFirst);
+      _CollectionPageState._activeDesktopState!.navigateToFilters(
+        (filters ?? {}).nonNulls.toSet(),
+        highlightTest: highlightTest,
+      );
+      return;
+    }
     Navigator.maybeOf(context)?.pushAndRemoveUntil(
       buildMaterialPageRoute(
         source: source,
@@ -97,15 +110,18 @@ class const CollectionPage({
 }
 
 class _CollectionPageState extends State<CollectionPage> {
+  static _CollectionPageState? _activeDesktopState;
+
   final Set<StreamSubscription> _subscriptions = {};
   late CollectionLens _collection;
   final StreamController<DraggableScrollbarEvent> _draggableScrollBarEventStreamController = StreamController.broadcast();
-  int _desktopFocusIndex = -1;
-  static const String _sidebarWidthPrefKey = 'aves_macos_sidebar_width';
+
+  // Persistent desktop shell state (modeled after nbonamy/foto WindowShell + HistoryModel)
+  static const String _sidebarWidthPrefKey = 'aves_macos_sidebar_width_v2';
   static const String _sidebarCollapsedPrefKey = 'aves_macos_sidebar_collapsed_v1';
-  static const double _defaultSidebarWidth = 280.0;
-  static const double _minSidebarWidth = 230.0;
-  static const double _maxSidebarWidth = 420.0;
+  static const double _defaultSidebarWidth = 228.0;
+  static const double _minSidebarWidth = 186.0;
+  static const double _maxSidebarWidth = 340.0;
   static double _cachedSidebarWidth = _defaultSidebarWidth;
   double _sidebarWidth = _cachedSidebarWidth;
   double _restoreSidebarWidth = _cachedSidebarWidth;
@@ -115,15 +131,30 @@ class _CollectionPageState extends State<CollectionPage> {
   static bool _cachedShowInspector = false;
   bool _showInspector = _cachedShowInspector;
 
+  // Navigation history stack for Back / Forward (< / >) buttons
+  final List<Set<CollectionFilter>> _navHistory = [];
+  int _navHistoryIndex = 0;
+
+  // Live grid context references for accurate keyboard nav & animated zoom
+  BuildContext? _desktopSelectionContext;
+  TileExtentController? _desktopExtentController;
+  int _desktopColumnCount = 5;
+  final FocusNode _searchFocusNode = FocusNode(debugLabel: 'desktop-toolbar-search');
+  final TextEditingController _searchController = TextEditingController();
+
+  bool get _canGoBack => _navHistoryIndex > 0;
+  bool get _canGoForward => _navHistoryIndex < _navHistory.length - 1;
+
   @override
   void initState() {
     super.initState();
-    // do not seed this widget with the collection, but control its lifecycle here instead,
-    // as the collection properties may change and they should not be reset by a widget update (e.g. with theme change)
     _collection = CollectionLens(
       source: widget.source,
       filters: widget.filters,
     );
+    _navHistory.add(Set<CollectionFilter>.from(_collection.filters.where((f) => !(f is QueryFilter && f.live))));
+    _navHistoryIndex = 0;
+
     _subscriptions.add(
       settings.updateStream.where((event) => event.key == SettingKeys.enableBinKey).listen((_) {
         if (!settings.enableBin) {
@@ -132,6 +163,7 @@ class _CollectionPageState extends State<CollectionPage> {
       }),
     );
     if (Platform.isMacOS) {
+      _activeDesktopState = this;
       MacosFolderManager.instance.addListener(_onMacosFoldersChanged);
       MacosFolderManager.instance.init();
       HardwareKeyboard.instance.addHandler(_onGridHardwareKeyEvent);
@@ -150,7 +182,7 @@ class _CollectionPageState extends State<CollectionPage> {
       final savedCollapsed = prefs.getBool(_sidebarCollapsedPrefKey);
       if (!mounted) return;
       setState(() {
-        if (saved != null && saved >= 200.0) {
+        if (saved != null && saved >= _minSidebarWidth) {
           final clamped = saved.clamp(_minSidebarWidth, _maxSidebarWidth);
           _cachedSidebarWidth = clamped;
           _sidebarWidth = clamped;
@@ -198,6 +230,79 @@ class _CollectionPageState extends State<CollectionPage> {
     _saveSidebarCollapsed();
   }
 
+  void navigateToFilters(
+    Set<CollectionFilter> filters, {
+    bool recordHistory = true,
+    EntryPredicate? highlightTest,
+  }) {
+    final normalized = Set<CollectionFilter>.from(filters);
+    final current = _navHistory[_navHistoryIndex];
+    final same = current.length == normalized.length && current.containsAll(normalized);
+
+    if (recordHistory && !same) {
+      if (_navHistoryIndex < _navHistory.length - 1) {
+        _navHistory.removeRange(_navHistoryIndex + 1, _navHistory.length);
+      }
+      _navHistory.add(normalized);
+      if (_navHistory.length > 50) {
+        _navHistory.removeAt(0);
+      }
+      _navHistoryIndex = _navHistory.length - 1;
+    }
+
+    if (_searchController.text.isNotEmpty) {
+      _searchController.clear();
+    }
+    _clearDesktopSelection();
+    _collection.replaceFilters(normalized, keepLiveQuery: false);
+    if (mounted) setState(() {});
+
+    if (highlightTest != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final item = _collection.sortedEntries.firstWhereOrNull(highlightTest);
+        if (item != null) {
+          _desktopSelectionContext?.read<Selection<AvesEntry>>().setSelection({item});
+          context.read<HighlightInfo>().trackItem(item, animate: true, highlightItem: item);
+        }
+      });
+    }
+  }
+
+  void _goBack() {
+    if (!_canGoBack) return;
+    _navHistoryIndex--;
+    navigateToFilters(_navHistory[_navHistoryIndex], recordHistory: false);
+  }
+
+  void _goForward() {
+    if (!_canGoForward) return;
+    _navHistoryIndex++;
+    navigateToFilters(_navHistory[_navHistoryIndex], recordHistory: false);
+  }
+
+  void _openSettings() {
+    Navigator.maybeOf(context)?.push(
+      PageRouteBuilder(
+        settings: const RouteSettings(name: SettingsPage.routeName),
+        transitionDuration: const Duration(milliseconds: 200),
+        reverseTransitionDuration: const Duration(milliseconds: 170),
+        pageBuilder: (_, _, _) => const SettingsPage(),
+        transitionsBuilder: (_, animation, _, child) {
+          final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+          return FadeTransition(opacity: curved, child: child);
+        },
+      ),
+    );
+  }
+
+  void _clearDesktopSelection() {
+    final ctx = _desktopSelectionContext;
+    if (ctx == null || !ctx.mounted) return;
+    final sel = ctx.read<Selection<AvesEntry>>();
+    if (sel.isSelecting) sel.browse();
+  }
+
   void _onMacosFoldersChanged() {
     if (mounted) setState(() {});
   }
@@ -205,9 +310,14 @@ class _CollectionPageState extends State<CollectionPage> {
   @override
   void dispose() {
     if (Platform.isMacOS) {
+      if (identical(_activeDesktopState, this)) {
+        _activeDesktopState = null;
+      }
       MacosFolderManager.instance.removeListener(_onMacosFoldersChanged);
       HardwareKeyboard.instance.removeHandler(_onGridHardwareKeyEvent);
     }
+    _searchFocusNode.dispose();
+    _searchController.dispose();
     _subscriptions
       ..forEach((sub) => sub.cancel())
       ..clear();
@@ -221,6 +331,7 @@ class _CollectionPageState extends State<CollectionPage> {
     return focusContext.widget is EditableText || focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
+  /// Single unified macOS keyboard controller (zero duplicate CallbackShortcuts!)
   bool _onGridHardwareKeyEvent(KeyEvent event) {
     if (!mounted) return false;
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
@@ -229,74 +340,212 @@ class _CollectionPageState extends State<CollectionPage> {
 
     final key = event.logicalKey;
     final meta = HardwareKeyboard.instance.isMetaPressed;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final alt = HardwareKeyboard.instance.isAltPressed;
+    final selCtx = _desktopSelectionContext;
+    final selection = (selCtx != null && selCtx.mounted) ? selCtx.read<Selection<AvesEntry>>() : null;
 
-    if (meta && key == LogicalKeyboardKey.keyI) {
-      setState(() {
-        _showInspector = !_showInspector;
-        _cachedShowInspector = _showInspector;
-      });
-      return true;
-    }
-    if (meta && key == LogicalKeyboardKey.keyA) {
-      try {
-        final selection = context.read<Selection<AvesEntry>>();
-        selection.select();
-        selection.addToSelection(_collection.sortedEntries);
+    // ---- Command (⌘) shortcuts ----
+    if (meta) {
+      if (key == LogicalKeyboardKey.keyI) {
+        setState(() {
+          _showInspector = !_showInspector;
+          _cachedShowInspector = _showInspector;
+        });
         return true;
-      } catch (_) {}
+      }
+      if (key == LogicalKeyboardKey.backslash || (alt && key == LogicalKeyboardKey.keyS)) {
+        _toggleSidebar();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyF) {
+        _searchFocusNode.requestFocus();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.comma) {
+        _openSettings();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.bracketLeft) {
+        _goBack();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.bracketRight) {
+        _goForward();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyA && selection != null) {
+        selection.setSelection(_collection.sortedEntries);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyO) {
+        () async {
+          if (await MacosFolderManager.instance.chooseSingleFolder()) {
+            await _reloadForMacosFolders();
+          }
+        }();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.keyR) {
+        widget.source.init(scope: CollectionSource.fullScope);
+        showMacosToast(context, '正在重新扫描图库…', icon: Icons.refresh_rounded);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.numpadAdd) {
+        _zoomInStep();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.minus || key == LogicalKeyboardKey.numpadSubtract) {
+        _zoomOutStep();
+        return true;
+      }
+      if (key == LogicalKeyboardKey.backspace && selection != null && selection.selectedItemCount > 0 && selCtx != null) {
+        EntrySetActionDelegate().onActionSelected(selCtx, EntrySetAction.delete);
+        return true;
+      }
+      return false;
     }
-    if (meta && key == LogicalKeyboardKey.keyO) {
-      () async {
-        if (await MacosFolderManager.instance.chooseSingleFolder()) {
-          await _reloadForMacosFolders();
-        }
-      }();
-      return true;
-    }
-    if (meta && key == LogicalKeyboardKey.keyR) {
-      widget.source.init(scope: CollectionSource.fullScope);
-      return true;
-    }
-    if (meta && (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.numpadAdd)) {
-      _adjustDesktopTileExtent(24);
-      return true;
-    }
-    if (meta && (key == LogicalKeyboardKey.minus || key == LogicalKeyboardKey.numpadSubtract)) {
-      _adjustDesktopTileExtent(-24);
-      return true;
-    }
-    if (meta) return false;
 
+    // ---- Non-modifier desktop navigation & quick actions ----
     if (key == LogicalKeyboardKey.arrowRight) {
-      _stepDesktopSelection(context, 1);
+      _stepDesktopSelection(1, extend: shift);
       return true;
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
-      _stepDesktopSelection(context, -1);
+      _stepDesktopSelection(-1, extend: shift);
       return true;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
-      _stepDesktopSelection(context, 5);
+      _stepDesktopSelection(_desktopColumnCount.clamp(1, 20), extend: shift);
       return true;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
-      _stepDesktopSelection(context, -5);
+      _stepDesktopSelection(-_desktopColumnCount.clamp(1, 20), extend: shift);
       return true;
     }
     if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space) {
-      _openDesktopSelection(context);
+      _openDesktopSelection();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyF && selection != null && selection.selectedItemCount > 0) {
+      _toggleFavouriteForSelection(selection.selectedItems);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyR && selection != null && selection.selectedItemCount > 0 && selCtx != null) {
+      EntrySetActionDelegate().onActionSelected(selCtx, shift ? EntrySetAction.rotateCCW : EntrySetAction.rotateCW);
+      return true;
+    }
+    if ((key == LogicalKeyboardKey.delete || key == LogicalKeyboardKey.backspace) &&
+        selection != null &&
+        selection.selectedItemCount > 0 &&
+        selCtx != null) {
+      EntrySetActionDelegate().onActionSelected(selCtx, EntrySetAction.delete);
       return true;
     }
     if (key == LogicalKeyboardKey.escape) {
-      try {
-        final selection = context.read<Selection<AvesEntry>>();
-        if (selection.isSelecting) {
-          selection.browse();
-          return true;
-        }
-      } catch (_) {}
+      if (_searchController.text.isNotEmpty) {
+        _searchController.clear();
+        _collection.setLiveQuery('');
+        return true;
+      }
+      if (selection != null && selection.isSelecting) {
+        selection.browse();
+        return true;
+      }
     }
     return false;
+  }
+
+  Future<void> _toggleFavouriteForSelection(Set<AvesEntry> selected) async {
+    final allFav = selected.every(favourites.isFavourite);
+    if (allFav) {
+      await favourites.removeEntries(selected);
+      if (mounted) showMacosToast(context, '已取消收藏 ${selected.length} 张照片', icon: Icons.favorite_border_rounded);
+    } else {
+      await favourites.add(selected);
+      if (mounted) showMacosToast(context, '已收藏 ${selected.length} 张照片', icon: Icons.favorite_rounded);
+    }
+  }
+
+  void _stepDesktopSelection(int delta, {bool extend = false}) {
+    final entries = _collection.sortedEntries;
+    final selCtx = _desktopSelectionContext;
+    if (entries.isEmpty || selCtx == null || !selCtx.mounted) return;
+    final selection = selCtx.read<Selection<AvesEntry>>();
+
+    int currentIndex = -1;
+    if (selection.selectedItems.isNotEmpty) {
+      currentIndex = entries.indexOf(selection.selectedItems.last);
+    }
+    final nextIndex = currentIndex < 0
+        ? (delta >= 0 ? 0 : entries.length - 1)
+        : (currentIndex + delta).clamp(0, entries.length - 1);
+    final target = entries[nextIndex];
+
+    if (extend && selection.selectedItems.isNotEmpty) {
+      selection.addToSelection({target});
+    } else {
+      selection.setSelection({target});
+    }
+    context.read<HighlightInfo>().trackItem(target, animate: true, highlightItem: null);
+  }
+
+  Future<void> _openDesktopSelection() async {
+    final entries = _collection.sortedEntries;
+    if (entries.isEmpty) return;
+    final selCtx = _desktopSelectionContext;
+    final selection = (selCtx != null && selCtx.mounted) ? selCtx.read<Selection<AvesEntry>>() : null;
+    final entry = (selection != null && selection.selectedItems.isNotEmpty)
+        ? selection.selectedItems.first
+        : entries.first;
+
+    final viewerCollection = _collection.copyWith(listenToSource: false);
+    final lastViewed = await Navigator.maybeOf(context)?.push<AvesEntry>(
+      PageRouteBuilder<AvesEntry>(
+        opaque: false,
+        settings: const RouteSettings(name: EntryViewerPage.routeName),
+        transitionDuration: const Duration(milliseconds: 190),
+        reverseTransitionDuration: const Duration(milliseconds: 170),
+        pageBuilder: (context, _, _) => EntryViewerPage(
+          collection: viewerCollection,
+          initialEntry: entry,
+        ),
+        transitionsBuilder: (context, animation, _, child) {
+          final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+          return FadeTransition(
+            opacity: curved,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.975, end: 1.0).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted && lastViewed != null && selection != null && _collection.sortedEntries.contains(lastViewed)) {
+      selection.setSelection({lastViewed});
+      context.read<HighlightInfo>().trackItem(lastViewed, animate: false, highlightItem: null);
+    }
+  }
+
+  void _zoomInStep() {
+    final controller = _desktopExtentController;
+    if (controller != null) {
+      controller.stepColumnCount(-1);
+    } else {
+      final current = settings.getTileExtent(CollectionPage.routeName);
+      settings.setTileExtent(CollectionPage.routeName, ((current <= 0 ? 150.0 : current) + 32).clamp(64.0, 300.0));
+    }
+  }
+
+  void _zoomOutStep() {
+    final controller = _desktopExtentController;
+    if (controller != null) {
+      controller.stepColumnCount(1);
+    } else {
+      final current = settings.getTileExtent(CollectionPage.routeName);
+      settings.setTileExtent(CollectionPage.routeName, ((current <= 0 ? 150.0 : current) - 32).clamp(64.0, 300.0));
+    }
   }
 
   @override
@@ -304,10 +553,12 @@ class _CollectionPageState extends State<CollectionPage> {
     return SelectionProvider<AvesEntry>(
       toSelectableItems: (entry) => entry.toSelectableItems(),
       child: ChangeNotifierProvider<CollectionLens>.value(
-        // this provider should be above `TvRail`
         value: _collection,
         child: Builder(
           builder: (context) {
+            if (Platform.isMacOS) {
+              _desktopSelectionContext = context;
+            }
             if (settings.useTvLayout) return _buildTelevisionPage(context);
             if (_isDesktopWide(context)) return _buildDesktopPage(context);
             return _buildMobilePage(context);
@@ -317,9 +568,7 @@ class _CollectionPageState extends State<CollectionPage> {
     );
   }
 
-  bool _isDesktopWide(BuildContext context) {
-    return Platform.isMacOS;
-  }
+  bool _isDesktopWide(BuildContext context) => Platform.isMacOS;
 
   Future<void> _reloadForMacosFolders() async {
     await localMediaDb.clearEntries();
@@ -331,20 +580,22 @@ class _CollectionPageState extends State<CollectionPage> {
   Widget _buildDesktopPage(BuildContext context) {
     final canNavigate = context.select<ValueNotifier<AppMode>, bool>((v) => v.value.canNavigate);
     final hasFolders = MacosFolderManager.instance.hasFolders;
+    final palette = MacosPalette.of(context);
 
-    final page = NotificationListener<DraggableScrollbarNotification>(
+    return NotificationListener<DraggableScrollbarNotification>(
       onNotification: (notification) {
         _draggableScrollBarEventStreamController.add(notification.event);
         return false;
       },
       child: AvesScaffold(
+        backgroundColor: palette.canvasBg,
         body: Stack(
           children: [
             Row(
               children: [
                 if (canNavigate) ...[
                   AnimatedContainer(
-                    duration: _isResizingSidebar ? Duration.zero : const Duration(milliseconds: 260),
+                    duration: _isResizingSidebar ? Duration.zero : const Duration(milliseconds: 240),
                     curve: Curves.easeOutCubic,
                     width: _sidebarCollapsed ? 0 : _sidebarWidth,
                     child: ClipRect(
@@ -356,70 +607,114 @@ class _CollectionPageState extends State<CollectionPage> {
                           width: _sidebarWidth,
                           collapsed: _sidebarCollapsed,
                           collection: _collection,
+                          onNavigateFilters: (filters) => navigateToFilters(filters),
                           onFoldersChanged: _reloadForMacosFolders,
+                          onOpenSettings: _openSettings,
                         ),
                       ),
                     ),
                   ),
                   AnimatedContainer(
-                    duration: _isResizingSidebar ? Duration.zero : const Duration(milliseconds: 260),
+                    duration: _isResizingSidebar ? Duration.zero : const Duration(milliseconds: 240),
                     curve: Curves.easeOutCubic,
-                    width: _sidebarCollapsed ? 0 : 1,
-                    color: MacosPalette.of(context).divider,
+                    width: _sidebarCollapsed ? 0 : 0.75,
+                    color: palette.divider,
                   ),
                 ],
                 Expanded(
-                  child: Column(
+                  child: Stack(
                     children: [
-                      DesktopTopBar(
-                        collection: _collection,
-                        onFoldersChanged: _reloadForMacosFolders,
-                        onRefresh: () => widget.source.init(scope: CollectionSource.fullScope),
-                        showInspector: _showInspector,
-                        sidebarCollapsed: canNavigate ? _sidebarCollapsed : false,
-                        onToggleInspector: () {
-                          setState(() {
-                            _showInspector = !_showInspector;
-                            _cachedShowInspector = _showInspector;
-                          });
-                        },
+                      Column(
+                        children: [
+                          DesktopTopBar(
+                            collection: _collection,
+                            onFoldersChanged: _reloadForMacosFolders,
+                            onRefresh: () {
+                              widget.source.init(scope: CollectionSource.fullScope);
+                              showMacosToast(context, '正在重新扫描图库…', icon: Icons.refresh_rounded);
+                            },
+                            onOpenSettings: _openSettings,
+                            showInspector: _showInspector,
+                            sidebarCollapsed: canNavigate ? _sidebarCollapsed : false,
+                            canGoBack: _canGoBack,
+                            canGoForward: _canGoForward,
+                            onGoBack: _goBack,
+                            onGoForward: _goForward,
+                            onToggleInspector: () {
+                              setState(() {
+                                _showInspector = !_showInspector;
+                                _cachedShowInspector = _showInspector;
+                              });
+                            },
+                            onZoomInStep: _zoomInStep,
+                            onZoomOutStep: _zoomOutStep,
+                            searchFocusNode: _searchFocusNode,
+                            searchController: _searchController,
+                          ),
+                          Expanded(
+                            child: hasFolders
+                                ? GestureDetector(
+                                    behavior: HitTestBehavior.translucent,
+                                    onTap: _clearDesktopSelection,
+                                    child: _buildBody(context),
+                                  )
+                                : _buildChooseFolderPrompt(context),
+                          ),
+                        ],
                       ),
-                      Expanded(
-                        child: hasFolders ? _buildBody(context) : _buildChooseFolderPrompt(context),
+                      // Sleek floating bottom multi-select pill (appears ONLY when 2+ items selected)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 18,
+                        child: Center(
+                          child: DesktopMultiSelectBar(collection: _collection),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                if (_showInspector) ...[
-                  Container(width: 1, color: MacosPalette.of(context).divider),
-                  Builder(
-                    builder: (context) {
-                      final selection = context.watch<Selection<AvesEntry>>();
-                      final entries = _collection.sortedEntries;
-                      AvesEntry? inspectorEntry;
-                      if (selection.isSelecting && selection.selectedItems.isNotEmpty) {
-                        inspectorEntry = selection.selectedItems.first;
-                      } else if (_desktopFocusIndex >= 0 && _desktopFocusIndex < entries.length) {
-                        inspectorEntry = entries[_desktopFocusIndex];
-                      } else if (entries.isNotEmpty) {
-                        inspectorEntry = entries.first;
-                      }
-                      return DesktopInspectorPanel(
-                        entry: inspectorEntry,
-                        collection: _collection,
-                        onClose: () {
-                          setState(() {
-                            _showInspector = false;
-                            _cachedShowInspector = false;
-                          });
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  width: _showInspector ? 0.75 : 0,
+                  color: palette.divider,
+                ),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  width: _showInspector ? 286 : 0,
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: Alignment.topRight,
+                      minWidth: 286,
+                      maxWidth: 286,
+                      child: Builder(
+                        builder: (ctx) {
+                          final selection = ctx.watch<Selection<AvesEntry>>();
+                          final selected = selection.selectedItems;
+                          final inspectorEntry = selected.isNotEmpty ? selected.last : null;
+                          return DesktopInspectorPanel(
+                            entry: inspectorEntry,
+                            selectedEntries: selected,
+                            collection: _collection,
+                            onClose: () {
+                              setState(() {
+                                _showInspector = false;
+                                _cachedShowInspector = false;
+                              });
+                            },
+                          );
                         },
-                      );
-                    },
+                      ),
+                    ),
                   ),
-                ],
+                ),
               ],
             ),
-            if (canNavigate && !_sidebarCollapsed) ...[
+
+            // Draggable sidebar splitter (drags all the way left to auto-collapse smoothly!)
+            if (canNavigate && !_sidebarCollapsed)
               Positioned(
                 left: (_sidebarWidth - 4).clamp(0.0, double.infinity),
                 top: 0,
@@ -429,7 +724,7 @@ class _CollectionPageState extends State<CollectionPage> {
                   onDragStart: () => setState(() => _isResizingSidebar = true),
                   onDragDelta: (dx) {
                     final next = _sidebarWidth + dx;
-                    if (next <= 96.0) {
+                    if (next <= 110.0) {
                       setState(() {
                         _restoreSidebarWidth = _sidebarWidth.clamp(_minSidebarWidth, _maxSidebarWidth);
                         _sidebarCollapsed = true;
@@ -439,7 +734,7 @@ class _CollectionPageState extends State<CollectionPage> {
                       _saveSidebarCollapsed();
                     } else {
                       setState(() {
-                        _sidebarWidth = next.clamp(96.0, _maxSidebarWidth);
+                        _sidebarWidth = next.clamp(110.0, _maxSidebarWidth);
                       });
                     }
                   },
@@ -460,11 +755,12 @@ class _CollectionPageState extends State<CollectionPage> {
                   },
                 ),
               ),
-            ],
+
+            // Circular macOS 26 Photos sidebar toggle button sitting cleanly beside the traffic lights
             if (canNavigate)
               Positioned(
                 left: 78,
-                top: 10,
+                top: 11,
                 child: MacosSidebarToggleButton(
                   collapsed: _sidebarCollapsed,
                   onPressed: _toggleSidebar,
@@ -472,42 +768,8 @@ class _CollectionPageState extends State<CollectionPage> {
               ),
           ],
         ),
-        bottomNavigationBar: BottomBarCommon.showBottomSelectionBar<AvesEntry>(context)
-            ? AppBottomBar.pinned(
-                content: CollectionSelectionBarContent(
-                  collection: _collection,
-                ),
-              )
-            : AppBottomBar.empty,
         resizeToAvoidBottomInset: false,
         extendBody: true,
-      ),
-    );
-
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _stepDesktopSelection(context, 1),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _stepDesktopSelection(context, -1),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _stepDesktopSelection(context, 5),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _stepDesktopSelection(context, -5),
-        const SingleActivator(LogicalKeyboardKey.enter): () => _openDesktopSelection(context),
-        const SingleActivator(LogicalKeyboardKey.space): () => _openDesktopSelection(context),
-        const SingleActivator(LogicalKeyboardKey.escape): () {
-          final selection = context.read<Selection<AvesEntry>>();
-          if (selection.isSelecting) selection.browse();
-        },
-        const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () async {
-          if (await MacosFolderManager.instance.chooseSingleFolder()) {
-            await _reloadForMacosFolders();
-          }
-        },
-        const SingleActivator(LogicalKeyboardKey.keyR, meta: true): () => widget.source.init(scope: CollectionSource.fullScope),
-        const SingleActivator(LogicalKeyboardKey.equal, meta: true): () => _adjustDesktopTileExtent(24),
-        const SingleActivator(LogicalKeyboardKey.minus, meta: true): () => _adjustDesktopTileExtent(-24),
-      },
-      child: Focus(
-        autofocus: true,
-        child: page,
       ),
     );
   }
@@ -523,13 +785,20 @@ class _CollectionPageState extends State<CollectionPage> {
             color: palette.cardBg,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: palette.divider),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: palette.isDark ? 0.3 : 0.06),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 58,
-                height: 58,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
                   color: palette.selectedBg,
                   shape: BoxShape.circle,
@@ -543,12 +812,17 @@ class _CollectionPageState extends State<CollectionPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Aves 只会扫描并显示你指定的文件夹里的图片，\n不会混入桌面或下载目录里的其他无关文件。',
+                'Aves 只会扫描并显示你指定的文件夹里的图片，\n不会混入桌面或下载目录里的无关文件。',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12.5, color: palette.secondaryText, height: 1.5),
               ),
               const SizedBox(height: 20),
               FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: palette.accent,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
                 onPressed: () async {
                   if (await MacosFolderManager.instance.chooseSingleFolder()) {
                     await _reloadForMacosFolders();
@@ -562,42 +836,6 @@ class _CollectionPageState extends State<CollectionPage> {
         ),
       ),
     );
-  }
-
-  void _stepDesktopSelection(BuildContext context, int delta) {
-    final entries = _collection.sortedEntries;
-    if (entries.isEmpty) return;
-    if (_desktopFocusIndex < 0 || _desktopFocusIndex >= entries.length) {
-      _desktopFocusIndex = delta >= 0 ? 0 : entries.length - 1;
-    } else {
-      _desktopFocusIndex = (_desktopFocusIndex + delta).clamp(0, entries.length - 1);
-    }
-    final target = entries[_desktopFocusIndex];
-    context.read<HighlightInfo>().trackItem(target, animate: true, highlightItem: target);
-  }
-
-  void _openDesktopSelection(BuildContext context) {
-    final entries = _collection.sortedEntries;
-    if (entries.isEmpty) return;
-    final idx = (_desktopFocusIndex >= 0 && _desktopFocusIndex < entries.length) ? _desktopFocusIndex : 0;
-    final entry = entries[idx];
-    final viewerCollection = _collection.copyWith(listenToSource: false);
-    Navigator.maybeOf(context)?.push(
-      TransparentMaterialPageRoute(
-        settings: const RouteSettings(name: EntryViewerPage.routeName),
-        transitionDuration: const Duration(milliseconds: 220),
-        pageBuilder: (context, _, _) => EntryViewerPage(
-          collection: viewerCollection,
-          initialEntry: entry,
-        ),
-      ),
-    );
-  }
-
-  void _adjustDesktopTileExtent(double delta) {
-    final current = settings.getTileExtent(CollectionPage.routeName);
-    final next = ((current == 0 ? 140.0 : current) + delta).clamp(72.0, 360.0);
-    settings.setTileExtent(CollectionPage.routeName, next);
   }
 
   Widget _buildTelevisionPage(BuildContext context) {
@@ -636,7 +874,7 @@ class _CollectionPageState extends State<CollectionPage> {
   Widget _buildBody(BuildContext context) {
     final liveFilter = _collection.filters.firstWhereOrNull((v) => v is QueryFilter && v.live) as QueryFilter?;
 
-    final body = QueryProvider(
+    return QueryProvider(
       startEnabled: settings.getShowTitleQuery(context.currentRouteName!),
       initialQuery: liveFilter?.query,
       child: Builder(
@@ -655,10 +893,11 @@ class _CollectionPageState extends State<CollectionPage> {
                 start: !settings.useTvLayout,
                 top: false,
                 bottom: false,
-                child: const CollectionGrid(
-                  // key is expected by test driver
-                  key: Key('collection-grid'),
+                child: CollectionGrid(
+                  key: const Key('collection-grid'),
                   settingsRouteKey: CollectionPage.routeName,
+                  onExtentControllerReady: (c) => _desktopExtentController = c,
+                  onColumnCountChanged: (cols) => _desktopColumnCount = cols,
                 ),
               ),
             ),
@@ -666,7 +905,6 @@ class _CollectionPageState extends State<CollectionPage> {
         },
       ),
     );
-    return body;
   }
 
   Widget? _buildDrawer(BuildContext context) {

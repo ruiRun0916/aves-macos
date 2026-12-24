@@ -21,7 +21,6 @@ import 'package:aves/widgets/viewer/action/entry_action_delegate.dart';
 import 'package:aves/widgets/viewer/hero.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -35,6 +34,8 @@ class const InteractiveTile({
   final ValueNotifier<bool>? isScrollingNotifier,
 }) extends StatelessWidget {
   static AvesEntry? _lastDesktopAnchor;
+  static int? _lastTapEntryId;
+  static DateTime? _lastTapAt;
 
   @override
   Widget build(BuildContext context) {
@@ -45,11 +46,32 @@ class const InteractiveTile({
           case .main:
             final selection = context.read<Selection<AvesEntry>>();
             if (Platform.isMacOS) {
+              final now = DateTime.now();
               final isMeta = HardwareKeyboard.instance.isMetaPressed;
               final isShift = HardwareKeyboard.instance.isShiftPressed;
+
+              // Instant zero-delay double-click detection (no 300ms GestureDetector delay on single click!)
+              final isDoubleClick = !isMeta &&
+                  !isShift &&
+                  _lastTapEntryId == entry.id &&
+                  _lastTapAt != null &&
+                  now.difference(_lastTapAt!) < const Duration(milliseconds: 360);
+
+              if (isDoubleClick) {
+                _lastTapEntryId = null;
+                _lastTapAt = null;
+                OpenViewerNotification(entry).dispatch(context);
+                return;
+              }
+
+              _lastTapEntryId = entry.id;
+              _lastTapAt = now;
+
               if (isMeta) {
-                selection.select();
                 selection.toggleSelection(entry);
+                if (selection.selectedItemCount == 0) {
+                  selection.browse();
+                }
                 _lastDesktopAnchor = entry;
                 return;
               }
@@ -58,11 +80,15 @@ class const InteractiveTile({
                 final a = entries.indexOf(_lastDesktopAnchor!);
                 final b = entries.indexOf(entry);
                 if (a != -1 && b != -1) {
-                  selection.select();
                   selection.addToSelection(entries.sublist(min(a, b), max(a, b) + 1));
                   return;
                 }
               }
+
+              // Authentic macOS Photos single-click: selects this photo immediately (updates Inspector & toolbar!)
+              _lastDesktopAnchor = entry;
+              selection.setSelection({entry});
+              return;
             }
             _lastDesktopAnchor = entry;
             if (selection.isSelecting) {
@@ -97,10 +123,6 @@ class const InteractiveTile({
     );
 
     if (Platform.isMacOS) {
-      final isSelecting = context.select<Selection<AvesEntry>, bool>((s) => s.isSelecting);
-      final isSelected = context.select<Selection<AvesEntry>, bool>((s) => s.isSelected({entry}));
-      final draggedEntries = (isSelecting && isSelected) ? context.read<Selection<AvesEntry>>().selectedItems.toList() : [entry];
-
       final tileBaseChild = child;
       child = Builder(
         builder: (tileCtx) {
@@ -109,6 +131,9 @@ class const InteractiveTile({
             onPointerDown: (details) {
               if (details.kind != PointerDeviceKind.mouse || details.buttons != kPrimaryButton) return;
               if (HardwareKeyboard.instance.isShiftPressed) return;
+              final selection = tileCtx.read<Selection<AvesEntry>>();
+              final isSelected = selection.isSelecting && selection.isSelected({entry});
+              final draggedEntries = isSelected ? selection.selectedItems.toList() : [entry];
               final box = tileCtx.findRenderObject() as RenderBox?;
               final originSize = (box != null && box.hasSize) ? box.size : Size.square(thumbnailExtent);
               MacosDesktopDragController.instance.armDrag(
@@ -117,12 +142,12 @@ class const InteractiveTile({
                 originSize: originSize,
               );
             },
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onSecondaryTapUp: (details) => _showDesktopContextMenu(context, details.globalPosition),
-            child: tileBaseChild,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onSecondaryTapUp: (details) => _showDesktopContextMenu(tileCtx, details.globalPosition),
+                child: tileBaseChild,
               ),
             ),
           );
@@ -134,10 +159,15 @@ class const InteractiveTile({
   }
 
   Future<void> _showDesktopContextMenu(BuildContext context, Offset globalPosition) async {
-    final isFav = favourites.isFavourite(entry);
     final selection = context.read<Selection<AvesEntry>>();
-    final isSelected = selection.isSelected({entry});
-    final isBatch = selection.isSelecting && isSelected && selection.selectedItemCount > 1;
+    // Right-clicking an unselected photo automatically selects it, matching macOS Finder / Photos
+    if (!selection.isSelected({entry})) {
+      selection.setSelection({entry});
+      _lastDesktopAnchor = entry;
+    }
+
+    final isFav = favourites.isFavourite(entry);
+    final isBatch = selection.selectedItemCount > 1;
 
     final chosen = await showMacosContextMenu<String>(
       context: context,
@@ -147,12 +177,16 @@ class const InteractiveTile({
         if (isBatch) MacosMenuHeader('已选 ${selection.selectedItemCount} 项'),
         if (!isBatch) ...[
           const MacosMenuItem(value: 'open', label: '查看大图', icon: Icons.open_in_full_rounded, shortcut: 'Space'),
-          MacosMenuItem(value: 'fav', label: isFav ? '取消收藏' : '收藏', icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded, shortcut: 'F'),
-          MacosMenuItem(value: 'select', label: isSelected ? '取消选中' : '选中', icon: isSelected ? Icons.check_box_outlined : Icons.check_box_outline_blank_rounded),
+          MacosMenuItem(
+            value: 'fav',
+            label: isFav ? '取消收藏' : '添加到个人收藏',
+            icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            shortcut: 'F',
+          ),
           const MacosMenuDivider(),
         ],
-        const MacosMenuItem(value: 'move', label: '移动到相册...', icon: Icons.drive_file_move_outlined),
-        const MacosMenuItem(value: 'copy', label: '复制到相册...', icon: Icons.copy_rounded),
+        const MacosMenuItem(value: 'move', label: '移动到相簿...', icon: Icons.drive_file_move_outlined),
+        const MacosMenuItem(value: 'copy', label: '复制到相簿...', icon: Icons.copy_rounded),
         if (!isBatch) const MacosMenuItem(value: 'rename', label: '重命名...', icon: Icons.drive_file_rename_outline_rounded),
         const MacosMenuItem(value: 'tags', label: '编辑标签...', icon: Icons.label_outline_rounded),
         const MacosMenuItem(value: 'rating', label: '评分...', icon: Icons.star_outline_rounded),
@@ -197,11 +231,11 @@ class const InteractiveTile({
       case 'fav':
         if (isFav) {
           await favourites.removeEntries({entry});
+          if (context.mounted) showMacosToast(context, '已取消收藏', icon: Icons.favorite_border_rounded);
         } else {
           await favourites.add({entry});
+          if (context.mounted) showMacosToast(context, '已添加到个人收藏', icon: Icons.favorite_rounded);
         }
-      case 'select':
-        selection.toggleSelection(entry);
       case 'move':
         delegate.onActionSelected(context, EntryAction.move);
       case 'copy':
@@ -220,6 +254,7 @@ class const InteractiveTile({
         await appService.shareSingle(entry.uri, entry.mimeType);
       case 'copy_path':
         await appService.copyToClipboard(text: entry.path ?? entry.uri);
+        if (context.mounted) showMacosToast(context, '已复制文件路径', icon: Icons.check_rounded);
       case 'delete':
         delegate.onActionSelected(context, EntryAction.delete);
     }
@@ -265,15 +300,10 @@ class const Tile({
     entry: entry,
     tileExtent: thumbnailExtent,
     isMosaic: tileLayout == .mosaic,
-    // when the user is scrolling faster than we can retrieve the thumbnails,
-    // the retrieval task queue can pile up for thumbnails that got disposed
-    // in this case we pause the image retrieval task to get it out of the queue
     cancellableNotifier: isScrollingNotifier,
     selectable: selectable,
     highlightable: highlightable,
     heroTagger: heroTagger,
-    // do not use a hero placeholder but hide the thumbnail matching the viewer entry,
-    // so that it can hero out on an entry and come back with a hero to a different entry
     heroPlaceholderBuilder: (context, heroSize, child) => child,
     imageDecorator: (context, child) {
       return Selector<ViewerEntryNotifier, bool>(

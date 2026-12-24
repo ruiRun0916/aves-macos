@@ -27,7 +27,7 @@ class TileExtentController({
   Ticker? _extentTicker;
   double _extentAnimFrom = 0;
   double _extentAnimTo = 0;
-  static const Duration _extentAnimDuration = Duration(milliseconds: 260);
+  static const Duration _extentAnimDuration = Duration(milliseconds: 220);
 
   Size get viewportSize => _viewportSize;
 
@@ -87,6 +87,15 @@ class TileExtentController({
 
   double setUserPreferredExtent(double extent) => _update(userPreferredExtent: extent.roundToDouble());
 
+  /// Steps column count by [delta] (negative = larger tiles, positive = smaller tiles)
+  /// with a smooth animated transition on macOS.
+  double stepColumnCount(int delta) {
+    final (minCols, maxCols) = effectiveColumnRange;
+    final currentCols = _effectiveColumnCountForExtent(_extentTicker != null ? _extentAnimTo : extentNotifier.value);
+    final nextCols = (currentCols + delta).clamp(minCols, maxCols);
+    return setUserPreferredColumnCount(nextCols);
+  }
+
   double _update({double? userPreferredExtent}) {
     final preferredExtent = userPreferredExtent ?? _settingsTileExtent;
     final targetExtent = preferredExtent > 0 ? preferredExtent : extentNotifier.value;
@@ -110,7 +119,17 @@ class TileExtentController({
 
   void _animateExtentTo(double target) {
     final from = extentNotifier.value;
-    if (from == target) return;
+    if ((from - target).abs() < 0.25) {
+      _extentTicker?.stop();
+      _extentTicker?.dispose();
+      _extentTicker = null;
+      extentNotifier.value = target;
+      return;
+    }
+    // Avoid restarting an in-flight animation to the exact same target (fixes slider drag stutter!)
+    if (_extentTicker != null && (_extentAnimTo - target).abs() < 0.25) {
+      return;
+    }
     _extentAnimFrom = from;
     _extentAnimTo = target;
     _extentTicker?.stop();

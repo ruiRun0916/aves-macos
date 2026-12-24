@@ -61,6 +61,8 @@ import 'package:provider/provider.dart';
 class const CollectionGrid({
   super.key,
   required final String settingsRouteKey,
+  final ValueChanged<TileExtentController>? onExtentControllerReady,
+  final ValueChanged<int>? onColumnCountChanged,
 }) extends StatefulWidget {
   static const double extentMin = 46;
   static const double extentMax = 300;
@@ -134,14 +136,26 @@ class _CollectionGridState extends State<CollectionGrid> {
       );
     }
 
+    if (_tileExtentController != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _tileExtentController != null) {
+          widget.onExtentControllerReady?.call(_tileExtentController!);
+        }
+      });
+    }
+
     return TileExtentControllerProvider(
       controller: _tileExtentController!,
-      child: const _CollectionGridContent(),
+      child: _CollectionGridContent(
+        onColumnCountChanged: widget.onColumnCountChanged,
+      ),
     );
   }
 }
 
-class const _CollectionGridContent() extends StatefulWidget {
+class const _CollectionGridContent({
+  final ValueChanged<int>? onColumnCountChanged,
+}) extends StatefulWidget {
   @override
   State<_CollectionGridContent> createState() => _CollectionGridContentState();
 }
@@ -179,6 +193,11 @@ class _CollectionGridContentState extends State<_CollectionGridContent> {
               selector: (context, c) => (c.viewportSize.width, c.columnCount, c.spacing, c.horizontalPadding),
               builder: (context, c, child) {
                 final (scrollableWidth, columnCount, tileSpacing, horizontalPadding) = c;
+                if (widget.onColumnCountChanged != null) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) widget.onColumnCountChanged?.call(columnCount);
+                  });
+                }
                 final source = collection.source;
                 return GridTheme(
                   extent: thumbnailExtent,
@@ -293,30 +312,59 @@ class _CollectionGridContentState extends State<_CollectionGridContent> {
       listenToSource: false,
     );
     final selection = context.read<Selection<AvesEntry>>();
-    await Navigator.maybeOf(context)?.push(
-      TransparentMaterialPageRoute(
-        settings: const RouteSettings(name: EntryViewerPage.routeName),
-        transitionDuration: context.read<DurationsData>().viewerRouteTransitionDuration,
-        pageBuilder: (context, _, _) {
-          Widget child = EntryViewerPage(
+    final AvesEntry? lastViewedEntry;
+    if (Platform.isMacOS) {
+      lastViewedEntry = await Navigator.maybeOf(context)?.push<AvesEntry>(
+        PageRouteBuilder<AvesEntry>(
+          opaque: false,
+          settings: const RouteSettings(name: EntryViewerPage.routeName),
+          transitionDuration: const Duration(milliseconds: 190),
+          reverseTransitionDuration: const Duration(milliseconds: 170),
+          pageBuilder: (context, _, _) => EntryViewerPage(
             collection: viewerCollection,
             initialEntry: entry,
-          );
-
-          if (selection.isSelecting) {
-            child = MultiProvider(
-              providers: [
-                ListenableProvider<ValueNotifier<AppMode>>.value(value: _selectingAppModeNotifier),
-                ChangeNotifierProvider<Selection<AvesEntry>>.value(value: selection),
-              ],
-              child: child,
+          ),
+          transitionsBuilder: (context, animation, _, child) {
+            final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+            return FadeTransition(
+              opacity: curved,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.975, end: 1.0).animate(curved),
+                child: child,
+              ),
             );
-          }
+          },
+        ),
+      );
+      if (mounted && lastViewedEntry != null && collection.sortedEntries.contains(lastViewedEntry)) {
+        selection.setSelection({lastViewedEntry});
+      }
+    } else {
+      await Navigator.maybeOf(context)?.push(
+        TransparentMaterialPageRoute(
+          settings: const RouteSettings(name: EntryViewerPage.routeName),
+          transitionDuration: context.read<DurationsData>().viewerRouteTransitionDuration,
+          pageBuilder: (context, _, _) {
+            Widget child = EntryViewerPage(
+              collection: viewerCollection,
+              initialEntry: entry,
+            );
 
-          return child;
-        },
-      ),
-    );
+            if (selection.isSelecting) {
+              child = MultiProvider(
+                providers: [
+                  ListenableProvider<ValueNotifier<AppMode>>.value(value: _selectingAppModeNotifier),
+                  ChangeNotifierProvider<Selection<AvesEntry>>.value(value: selection),
+                ],
+                child: child,
+              );
+            }
+
+            return child;
+          },
+        ),
+      );
+    }
 
     // reset track viewer entry
     final animate = context.read<Settings>().animate;
