@@ -55,7 +55,9 @@ class const CollectionNavTile({
       if (!await unlockFilter(context, filter)) return;
     }
 
-    Navigator.maybeOf(context)?.pop();
+    if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
+      Navigator.maybeOf(context)?.pop();
+    }
     CollectionPage.goToTopLevel(
       context: context,
       source: context.read<CollectionSource>(),

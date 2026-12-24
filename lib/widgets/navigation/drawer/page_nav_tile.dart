@@ -35,7 +35,9 @@ class const PageNavTile({
               )
             : null,
         onTap: () {
-          Navigator.maybeOf(context)?.pop();
+          if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
+            Navigator.maybeOf(context)?.pop();
+          }
           navItem.goTo(context);
         },
         selected: context.currentRouteName == routeName && (isSelected?.call() ?? true),

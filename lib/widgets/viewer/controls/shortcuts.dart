@@ -6,6 +6,15 @@ import 'package:flutter/widgets.dart';
 class ViewerShortcuts {
   static const entryActions = {
     SingleActivator(LogicalKeyboardKey.delete): EntryActionIntent(action: EntryAction.delete),
+    SingleActivator(LogicalKeyboardKey.backspace, meta: true): EntryActionIntent(action: EntryAction.delete),
+    SingleActivator(LogicalKeyboardKey.keyF): EntryActionIntent(action: EntryAction.toggleFavourite),
+    SingleActivator(LogicalKeyboardKey.keyR): EntryActionIntent(action: EntryAction.rotateCW),
+  };
+
+  static const desktop = {
+    SingleActivator(LogicalKeyboardKey.escape): LeaveIntent(),
+    SingleActivator(LogicalKeyboardKey.keyI): ShowInfoIntent(),
+    SingleActivator(LogicalKeyboardKey.space): PlayPauseIntent.toggle(),
   };
 
   // cf https://developer.android.com/training/tv/start/controllers#media-events

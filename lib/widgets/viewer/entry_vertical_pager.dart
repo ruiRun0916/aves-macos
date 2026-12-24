@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 import 'dart:ui';
 
@@ -205,6 +206,7 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
 
     Map<ShortcutActivator, Intent>? shortcuts = {
       ...ViewerShortcuts.entryActions,
+      ...ViewerShortcuts.desktop,
       ...ViewerShortcuts.media,
       const SingleActivator(LogicalKeyboardKey.arrowUp): useTvLayout ? const TvShowLessInfoIntent() : const LeaveIntent(),
       const SingleActivator(LogicalKeyboardKey.arrowDown): useTvLayout ? const TvShowMoreInfoIntent() : const ShowInfoIntent(),
@@ -248,15 +250,41 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
       // handle mouse wheel to jump to previous/next item
       child = Listener(
         onPointerSignal: _onPointerSignal,
-        child: child,
+        child: Platform.isMacOS && hasCollection
+            ? Stack(
+                children: [
+                  child,
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: _DesktopViewerNavButton(
+                        icon: Icons.chevron_left_rounded,
+                        onPressed: () => _goToHorizontalPage(-1, animate: true),
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 16),
+                      child: _DesktopViewerNavButton(
+                        icon: Icons.chevron_right_rounded,
+                        onPressed: () => _goToHorizontalPage(1, animate: true),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : child,
       );
 
       return FocusableActionDetector(
         autofocus: true,
         shortcuts: shortcuts,
         actions: {
-          ShowPreviousIntent: CallbackAction<Intent>(onInvoke: (intent) => _goToHorizontalPage(-1, animate: false)),
-          ShowNextIntent: CallbackAction<Intent>(onInvoke: (intent) => _goToHorizontalPage(1, animate: false)),
+          ShowPreviousIntent: CallbackAction<Intent>(onInvoke: (intent) => _goToHorizontalPage(-1, animate: Platform.isMacOS)),
+          ShowNextIntent: CallbackAction<Intent>(onInvoke: (intent) => _goToHorizontalPage(1, animate: Platform.isMacOS)),
           LeaveIntent: CallbackAction<Intent>(onInvoke: (intent) => Navigator.maybeOf(context)?.pop()),
           ShowInfoIntent: CallbackAction<Intent>(onInvoke: (intent) => ShowInfoPageNotification().dispatch(context)),
           TvShowLessInfoIntent: CallbackAction<Intent>(onInvoke: (intent) => TvShowLessInfoNotification().dispatch(context)),
@@ -292,12 +320,19 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
     return const SizedBox();
   }
 
+  DateTime _lastWheelNav = DateTime.fromMillisecondsSinceEpoch(0);
+
   void _onPointerSignal(PointerSignalEvent event) {
     // use the resolver so that the pager scrollable does not handle the pointer
     GestureBinding.instance.pointerSignalResolver.register(event, (event) {
-      if (event is PointerScrollEvent && event.kind == PointerDeviceKind.mouse) {
-        final verticalDelta = event.scrollDelta.dy;
-        _goToHorizontalPage(verticalDelta.sign.round(), animate: false);
+      if (event is PointerScrollEvent) {
+        final now = DateTime.now();
+        if (now.difference(_lastWheelNav).inMilliseconds < 180) return;
+        final delta = event.scrollDelta.dy.abs() >= event.scrollDelta.dx.abs() ? event.scrollDelta.dy : event.scrollDelta.dx;
+        if (delta.abs() >= 12) {
+          _lastWheelNav = now;
+          _goToHorizontalPage(delta.sign.round(), animate: Platform.isMacOS);
+        }
       }
     });
   }
@@ -436,5 +471,51 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
         }
       }
     }
+  }
+}
+
+class _DesktopViewerNavButton extends StatefulWidget {
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  const _DesktopViewerNavButton({
+    required this.icon,
+    required this.onPressed,
+  });
+
+  @override
+  State<_DesktopViewerNavButton> createState() => _DesktopViewerNavButtonState();
+}
+
+class _DesktopViewerNavButtonState extends State<_DesktopViewerNavButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedOpacity(
+        opacity: _hovered ? 0.92 : 0.28,
+        duration: const Duration(milliseconds: 160),
+        child: Material(
+          color: Colors.black54,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: widget.onPressed,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Icon(
+                widget.icon,
+                color: Colors.white,
+                size: 28,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aves/app_mode.dart';
 import 'package:aves/model/entry/entry.dart';
@@ -27,12 +28,14 @@ import 'package:aves/widgets/common/extensions/build_context.dart';
 import 'package:aves/widgets/common/identity/aves_fab.dart';
 import 'package:aves/widgets/common/providers/query_provider.dart';
 import 'package:aves/widgets/common/providers/selection_provider.dart';
+import 'package:aves/widgets/common/thumbnail/notifications.dart';
 import 'package:aves/widgets/navigation/drawer/app_drawer.dart';
 import 'package:aves/widgets/navigation/nav_bar.dart';
 import 'package:aves/widgets/navigation/nav_item_state.dart';
 import 'package:aves/widgets/navigation/tv_rail.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:collection/collection.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -88,6 +91,7 @@ class _CollectionPageState extends State<CollectionPage> {
   final Set<StreamSubscription> _subscriptions = {};
   late CollectionLens _collection;
   final StreamController<DraggableScrollbarEvent> _draggableScrollBarEventStreamController = StreamController.broadcast();
+  int _desktopFocusIndex = -1;
 
   @override
   void initState() {
@@ -128,10 +132,99 @@ class _CollectionPageState extends State<CollectionPage> {
         // this provider should be above `TvRail`
         value: _collection,
         child: Builder(
-          builder: (context) => settings.useTvLayout ? _buildTelevisionPage(context) : _buildMobilePage(context),
+          builder: (context) {
+            if (settings.useTvLayout) return _buildTelevisionPage(context);
+            if (_isDesktopWide(context)) return _buildDesktopPage(context);
+            return _buildMobilePage(context);
+          },
         ),
       ),
     );
+  }
+
+  bool _isDesktopWide(BuildContext context) {
+    return Platform.isMacOS && MediaQuery.sizeOf(context).width >= 880;
+  }
+
+  Widget _buildDesktopPage(BuildContext context) {
+    final canNavigate = context.select<ValueNotifier<AppMode>, bool>((v) => v.value.canNavigate);
+    final page = NotificationListener<DraggableScrollbarNotification>(
+      onNotification: (notification) {
+        _draggableScrollBarEventStreamController.add(notification.event);
+        return false;
+      },
+      child: AvesScaffold(
+        body: Row(
+          children: [
+            if (canNavigate) ...[
+              AppDrawer(
+                currentCollection: _collection,
+                isInline: true,
+              ),
+              const VerticalDivider(width: 1, thickness: 1),
+            ],
+            Expanded(child: _buildBody(context)),
+          ],
+        ),
+        floatingActionButton: _buildFab(context),
+        bottomNavigationBar: BottomBarCommon.showBottomSelectionBar<AvesEntry>(context)
+            ? AppBottomBar.pinned(
+                content: CollectionSelectionBarContent(
+                  collection: _collection,
+                ),
+              )
+            : AppBottomBar.empty,
+        resizeToAvoidBottomInset: false,
+        extendBody: true,
+      ),
+    );
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _stepDesktopSelection(context, 1),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _stepDesktopSelection(context, -1),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () => _stepDesktopSelection(context, 5),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () => _stepDesktopSelection(context, -5),
+        const SingleActivator(LogicalKeyboardKey.enter): () => _openDesktopSelection(context),
+        const SingleActivator(LogicalKeyboardKey.space): () => _openDesktopSelection(context),
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          final selection = context.read<Selection<AvesEntry>>();
+          if (selection.isSelecting) selection.browse();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyR, meta: true): () => widget.source.init(scope: CollectionSource.fullScope),
+        const SingleActivator(LogicalKeyboardKey.equal, meta: true): () => _adjustDesktopTileExtent(24),
+        const SingleActivator(LogicalKeyboardKey.minus, meta: true): () => _adjustDesktopTileExtent(-24),
+      },
+      child: Focus(
+        autofocus: true,
+        child: page,
+      ),
+    );
+  }
+
+  void _stepDesktopSelection(BuildContext context, int delta) {
+    final entries = _collection.sortedEntries;
+    if (entries.isEmpty) return;
+    if (_desktopFocusIndex < 0 || _desktopFocusIndex >= entries.length) {
+      _desktopFocusIndex = delta >= 0 ? 0 : entries.length - 1;
+    } else {
+      _desktopFocusIndex = (_desktopFocusIndex + delta).clamp(0, entries.length - 1);
+    }
+    final target = entries[_desktopFocusIndex];
+    context.read<HighlightInfo>().trackItem(target, animate: true, highlightItem: target);
+  }
+
+  void _openDesktopSelection(BuildContext context) {
+    final entries = _collection.sortedEntries;
+    if (entries.isEmpty) return;
+    final idx = (_desktopFocusIndex >= 0 && _desktopFocusIndex < entries.length) ? _desktopFocusIndex : 0;
+    OpenViewerNotification(entries[idx]).dispatch(context);
+  }
+
+  void _adjustDesktopTileExtent(double delta) {
+    final current = settings.getTileExtent(CollectionPage.routeName);
+    final next = ((current == 0 ? 140.0 : current) + delta).clamp(72.0, 360.0);
+    settings.setTileExtent(CollectionPage.routeName, next);
   }
 
   Widget _buildTelevisionPage(BuildContext context) {

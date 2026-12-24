@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:aves/app_mode.dart';
 import 'package:aves/model/entry/entry.dart';
+import 'package:aves/model/favourites.dart';
 import 'package:aves/model/selection.dart';
 import 'package:aves/model/source/collection_lens.dart';
+import 'package:aves/services/common/services.dart';
 import 'package:aves/services/intent_service.dart';
 import 'package:aves/widgets/collection/grid/list_details.dart';
 import 'package:aves/widgets/collection/grid/list_details_theme.dart';
@@ -9,6 +13,7 @@ import 'package:aves/widgets/common/grid/scaling.dart';
 import 'package:aves/widgets/common/providers/viewer_entry_provider.dart';
 import 'package:aves/widgets/common/thumbnail/decorated.dart';
 import 'package:aves/widgets/common/thumbnail/notifications.dart';
+import 'package:aves/widgets/viewer/action/entry_action_delegate.dart';
 import 'package:aves/widgets/viewer/hero.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,7 +29,7 @@ class const InteractiveTile({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    Widget child = InkWell(
       onTap: () {
         final appMode = context.read<ValueNotifier<AppMode>>().value;
         switch (appMode) {
@@ -60,6 +65,61 @@ class const InteractiveTile({
         ),
       ),
     );
+
+    if (Platform.isMacOS) {
+      child = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onSecondaryTapUp: (details) => _showDesktopContextMenu(context, details.globalPosition),
+          child: child,
+        ),
+      );
+    }
+
+    return child;
+  }
+
+  Future<void> _showDesktopContextMenu(BuildContext context, Offset globalPosition) async {
+    final isFav = favourites.isFavourite(entry);
+    final selection = context.read<Selection<AvesEntry>>();
+    final isSelected = selection.isSelected({entry});
+
+    final chosen = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(globalPosition.dx, globalPosition.dy, globalPosition.dx + 1, globalPosition.dy + 1),
+      items: [
+        const PopupMenuItem(value: 'open', child: Text('查看大图')),
+        PopupMenuItem(value: 'fav', child: Text(isFav ? '取消收藏' : '收藏')),
+        PopupMenuItem(value: 'select', child: Text(isSelected ? '取消选中' : '选中')),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'finder', child: Text('在访达中显示')),
+        const PopupMenuItem(value: 'copy_path', child: Text('复制文件路径')),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'delete', child: Text('移到废纸篓')),
+      ],
+    );
+
+    if (chosen == null || !context.mounted) return;
+    switch (chosen) {
+      case 'open':
+        OpenViewerNotification(entry).dispatch(context);
+      case 'fav':
+        if (isFav) {
+          await favourites.removeEntries({entry});
+        } else {
+          await favourites.add({entry});
+        }
+      case 'select':
+        selection.toggleSelection(entry);
+      case 'finder':
+        await appService.shareSingle(entry.uri, entry.mimeType);
+      case 'copy_path':
+        await appService.copyToClipboard(text: entry.path ?? entry.uri);
+      case 'delete':
+        final delegate = EntryActionDelegate(entry, entry, collection);
+        delegate.onActionSelected(context, EntryAction.delete);
+    }
   }
 }
 

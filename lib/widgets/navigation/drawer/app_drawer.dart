@@ -43,6 +43,7 @@ class const AppDrawer({
   super.key,
   final CollectionLens? currentCollection,
   final String? currentExplorerPath,
+  final bool isInline = false,
 }) extends StatefulWidget {
   // collection loaded in the `CollectionPage`, if any
   // current path loaded in the `ExplorerPage`, if any
@@ -132,12 +133,11 @@ class _AppDrawerState extends State<AppDrawer> with WidgetsBindingObserver {
       ],
     ];
 
-    return Drawer(
-      child: ListTileTheme.merge(
-        selectedColor: Theme.of(context).colorScheme.primary,
-        horizontalTitleGap: 20,
-        visualDensity: VisualDensity.comfortable,
-        child: Selector<MediaQueryData, double>(
+    final content = ListTileTheme.merge(
+      selectedColor: Theme.of(context).colorScheme.primary,
+      horizontalTitleGap: 16,
+      visualDensity: widget.isInline ? VisualDensity.compact : VisualDensity.comfortable,
+      child: Selector<MediaQueryData, double>(
           selector: (context, mq) => mq.safeBottomPadding,
           builder: (context, safeBottomPadding, child) {
             final textScaler = MediaQuery.textScalerOf(context);
@@ -158,8 +158,18 @@ class _AppDrawerState extends State<AppDrawer> with WidgetsBindingObserver {
             );
           },
         ),
-      ),
     );
+
+    if (widget.isInline) {
+      return Material(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        child: SizedBox(
+          width: 248,
+          child: content,
+        ),
+      );
+    }
+    return Drawer(child: content);
   }
 
   Widget _buildHeader(BuildContext context) {
@@ -167,8 +177,11 @@ class _AppDrawerState extends State<AppDrawer> with WidgetsBindingObserver {
     final appName = l10n.appName;
 
     Future<void> goTo(String routeName, WidgetBuilder pageBuilder) async {
-      Navigator.maybeOf(context)?.pop();
-      await Future.pause(ADurations.drawerTransitionLoose);
+      if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
+        Navigator.maybeOf(context)?.pop();
+        await Future.pause(ADurations.drawerTransitionLoose);
+      }
+      if (!context.mounted) return;
       await Navigator.maybeOf(context)?.push(
         MaterialPageRoute(
           settings: RouteSettings(name: routeName),
