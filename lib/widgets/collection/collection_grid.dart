@@ -71,6 +71,17 @@ class const CollectionGrid({
   State<CollectionGrid> createState() => _CollectionGridState();
 
   static double spacingForLayout(TileLayout layout) {
+    if (Platform.isMacOS) {
+      switch (layout) {
+        case .mosaic:
+          return 5;
+        case .grid:
+          return 4;
+        case .list:
+        case .calendar:
+          return 2;
+      }
+    }
     switch (layout) {
       case .mosaic:
         return 4;
@@ -119,7 +130,7 @@ class _CollectionGridState extends State<CollectionGrid> {
         extentMin: CollectionGrid.extentMin,
         extentMax: CollectionGrid.extentMax,
         spacing: spacing,
-        horizontalPadding: 2,
+        horizontalPadding: Platform.isMacOS ? 10 : 2,
       );
     }
 

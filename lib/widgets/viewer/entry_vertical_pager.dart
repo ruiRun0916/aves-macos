@@ -247,19 +247,33 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
           child: child,
         );
       },
-      child: PageView(
-        // key is expected by test driver
-        key: const Key('vertical-pageview'),
-        scrollDirection: Axis.vertical,
-        controller: verticalPager,
-        physics: MagnifierScrollerPhysics(
-          gestureSettings: MediaQuery.gestureSettingsOf(context),
-          parent: SpringyScrollPhysics(
-            spring: ViewerVerticalPageView.spring,
-          ),
-        ),
-        onPageChanged: widget.onVerticalPageChanged,
-        children: pages,
+      child: Builder(
+        builder: (context) {
+          final pageView = PageView(
+            // key is expected by test driver
+            key: const Key('vertical-pageview'),
+            scrollDirection: Axis.vertical,
+            controller: verticalPager,
+            physics: MagnifierScrollerPhysics(
+              gestureSettings: MediaQuery.gestureSettingsOf(context),
+              parent: SpringyScrollPhysics(
+                spring: ViewerVerticalPageView.spring,
+              ),
+            ),
+            onPageChanged: widget.onVerticalPageChanged,
+            children: pages,
+          );
+          if (!Platform.isMacOS) return pageView;
+          return ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(
+              dragDevices: {
+                ...ScrollConfiguration.of(context).dragDevices,
+                PointerDeviceKind.mouse,
+              },
+            ),
+            child: pageView,
+          );
+        },
       ),
     );
   }

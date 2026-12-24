@@ -2,6 +2,7 @@ import 'package:aves/model/settings/settings.dart';
 import 'package:aves/model/source/collection_source.dart';
 import 'package:aves/services/common/services.dart';
 import 'package:aves/services/macos/macos_folder_manager.dart';
+import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/settings/common/tiles/sub_page.dart';
 import 'package:aves/widgets/settings/settings_definition.dart';
 import 'package:aves/widgets/settings/settings_page.dart';
@@ -31,8 +32,10 @@ class SettingsDesktopPage extends StatefulWidget {
 
 class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
   static const String _foldersKey = '__macos_folders__';
+  static const double _defaultSidebarWidth = 224.0;
 
   String _selectedKey = _foldersKey;
+  double _sidebarWidth = _defaultSidebarWidth;
   final List<_SubPageEntry> _subPageStack = [];
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -83,31 +86,28 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final palette = MacosPalette.of(context);
     final sections = SettingsPage.sections;
     final selectedSection = sections.where((s) => s.key == _selectedKey).firstOrNull;
     final activeSubPage = _subPageStack.isNotEmpty ? _subPageStack.last : null;
 
     return Scaffold(
-      backgroundColor: cs.surface,
+      backgroundColor: palette.canvasBg,
       body: Column(
         children: [
           // Desktop Top Bar
           Container(
-            height: 52,
+            height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              color: cs.surfaceContainerLow,
-              border: Border(bottom: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45))),
+              color: palette.toolbarBg,
+              border: Border(bottom: BorderSide(color: palette.divider)),
             ),
             child: Row(
               children: [
-                FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    minimumSize: const Size(0, 32),
-                  ),
+                MacosToolbarButton(
+                  icon: Icons.chevron_left_rounded,
+                  label: _subPageStack.isNotEmpty ? '返回上一级' : '返回图库',
                   onPressed: () {
                     if (_subPageStack.isNotEmpty) {
                       _popInlineSubPage();
@@ -115,49 +115,50 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                       Navigator.maybeOf(context)?.pop();
                     }
                   },
-                  icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                  label: Text(
-                    _subPageStack.isNotEmpty ? '返回上一级' : '返回图库',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                  ),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
                 Text(
                   activeSubPage != null
                       ? '${selectedSection?.title(context) ?? "设置"}  /  ${activeSubPage.title}'
                       : '设置',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: palette.primaryText),
                 ),
                 const Spacer(),
                 if (activeSubPage == null)
                   SizedBox(
-                    width: 220,
-                    height: 32,
+                    width: 200,
+                    height: 28,
                     child: TextField(
                       controller: _searchController,
                       onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
-                      style: const TextStyle(fontSize: 12.5),
+                      style: TextStyle(fontSize: 12, color: palette.primaryText),
                       decoration: InputDecoration(
                         hintText: '筛选设置项...',
-                        hintStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-                        prefixIcon: Icon(Icons.search_rounded, size: 16, color: cs.onSurfaceVariant),
+                        hintStyle: TextStyle(fontSize: 11.5, color: palette.secondaryText),
+                        prefixIcon: Icon(Icons.search_rounded, size: 14, color: palette.secondaryText),
+                        prefixIconConstraints: const BoxConstraints(minWidth: 28, maxWidth: 28),
                         suffixIcon: _searchQuery.isNotEmpty
-                            ? IconButton(
-                                padding: EdgeInsets.zero,
-                                icon: const Icon(Icons.close_rounded, size: 14),
-                                onPressed: () {
+                            ? GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
                                   _searchController.clear();
                                   setState(() => _searchQuery = '');
                                 },
+                                child: Icon(Icons.close_rounded, size: 13, color: palette.secondaryText),
                               )
                             : null,
+                        suffixIconConstraints: const BoxConstraints(minWidth: 24, maxWidth: 24),
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(vertical: 6),
                         filled: true,
-                        fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
+                        fillColor: palette.controlFill,
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(7),
                           borderSide: BorderSide.none,
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(7),
+                          borderSide: BorderSide(color: palette.accent, width: 1.5),
                         ),
                       ),
                     ),
@@ -166,65 +167,83 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
             ),
           ),
 
-          // Master-Detail 2-Column Body (Left sidebar ALWAYS stays visible even on 2nd/3rd-level pages!)
+          // Master-Detail 2-Column Body with Resizable Sidebar
           Expanded(
-            child: Row(
+            child: Stack(
               children: [
-                Container(
-                  width: 230,
-                  color: cs.surfaceContainerLow,
-                  child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                    children: [
-                      _categoryTile(
-                        context: context,
-                        icon: const Icon(Icons.folder_special_rounded, size: 18),
-                        title: '文件夹与图库',
-                        selected: _selectedKey == _foldersKey,
-                        onTap: () => _selectCategory(_foldersKey),
+                Row(
+                  children: [
+                    Container(
+                      width: _sidebarWidth,
+                      color: palette.sidebarBg,
+                      child: ListView(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                        children: [
+                          _categoryTile(
+                            context: context,
+                            icon: const Icon(Icons.folder_open_rounded, size: 16),
+                            title: '文件夹与图库',
+                            selected: _selectedKey == _foldersKey,
+                            onTap: () => _selectCategory(_foldersKey),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                            child: Container(height: 1, color: palette.divider),
+                          ),
+                          ...sections.map((section) {
+                            final isSelected = _selectedKey == section.key;
+                            return _categoryTile(
+                              context: context,
+                              icon: Transform.scale(scale: 0.78, child: section.icon(context)),
+                              title: section.title(context),
+                              selected: isSelected,
+                              onTap: () => _selectCategory(section.key),
+                            );
+                          }),
+                        ],
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-                        child: Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.4)),
-                      ),
-                      ...sections.map((section) {
-                        final isSelected = _selectedKey == section.key;
-                        return _categoryTile(
-                          context: context,
-                          icon: Transform.scale(scale: 0.85, child: section.icon(context)),
-                          title: section.title(context),
-                          selected: isSelected,
-                          onTap: () => _selectCategory(section.key),
-                        );
-                      }),
-                    ],
-                  ),
-                ),
-                VerticalDivider(width: 1, thickness: 1, color: cs.outlineVariant.withValues(alpha: 0.45)),
-
-                // Right Content Panel with inline DesktopSettingsNavScope
-                Expanded(
-                  child: DesktopSettingsNavScope(
-                    openSubPage: _openInlineSubPage,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 130),
-                      transitionBuilder: (child, anim) => FadeTransition(opacity: anim, child: child),
-                      child: activeSubPage != null
-                          ? KeyedSubtree(
-                              key: ValueKey('sub:${activeSubPage.routeName}:${_subPageStack.length}'),
-                              child: _buildInlineSubPageWrapper(context, activeSubPage),
-                            )
-                          : Align(
-                              key: ValueKey('root:$_selectedKey'),
-                              alignment: Alignment.topCenter,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 760),
-                                child: _selectedKey == _foldersKey || selectedSection == null
-                                    ? _buildFoldersPanel(context)
-                                    : _buildSectionPanel(context, selectedSection),
-                              ),
-                            ),
                     ),
+                    Container(width: 1, color: palette.divider),
+
+                    // Right Content Panel with inline DesktopSettingsNavScope
+                    Expanded(
+                      child: DesktopSettingsNavScope(
+                        openSubPage: _openInlineSubPage,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 110),
+                          transitionBuilder: (child, anim) => FadeTransition(opacity: anim, child: child),
+                          child: activeSubPage != null
+                              ? KeyedSubtree(
+                                  key: ValueKey('sub:${activeSubPage.routeName}:${_subPageStack.length}'),
+                                  child: _buildInlineSubPageWrapper(context, activeSubPage),
+                                )
+                              : Align(
+                                  key: ValueKey('root:$_selectedKey'),
+                                  alignment: Alignment.topCenter,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 760),
+                                    child: _selectedKey == _foldersKey || selectedSection == null
+                                        ? _buildFoldersPanel(context)
+                                        : _buildSectionPanel(context, selectedSection),
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Positioned(
+                  left: _sidebarWidth - 4,
+                  top: 0,
+                  bottom: 0,
+                  width: 9,
+                  child: MacosSplitResizer(
+                    onDragDelta: (dx) {
+                      setState(() {
+                        _sidebarWidth = (_sidebarWidth + dx).clamp(176.0, 340.0);
+                      });
+                    },
+                    onReset: () => setState(() => _sidebarWidth = _defaultSidebarWidth),
                   ),
                 ),
               ],
@@ -448,15 +467,18 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
         Selector<Settings, AvesThemeBrightness>(
           selector: (_, s) => s.themeBrightness,
           builder: (context, current, _) {
-            return SegmentedButton<AvesThemeBrightness>(
-              segments: const [
-                ButtonSegment(value: AvesThemeBrightness.light, icon: Icon(Icons.light_mode_rounded, size: 16), label: Text('浅色')),
-                ButtonSegment(value: AvesThemeBrightness.dark, icon: Icon(Icons.dark_mode_rounded, size: 16), label: Text('深色')),
-                ButtonSegment(value: AvesThemeBrightness.black, icon: Icon(Icons.nights_stay_rounded, size: 16), label: Text('纯黑')),
-                ButtonSegment(value: AvesThemeBrightness.system, icon: Icon(Icons.brightness_auto_rounded, size: 16), label: Text('跟随系统')),
-              ],
-              selected: {current},
-              onSelectionChanged: (sel) => settings.themeBrightness = sel.first,
+            return Align(
+              alignment: Alignment.centerLeft,
+              child: MacosSegmentedControl<AvesThemeBrightness>(
+                segments: const [
+                  MacosSegment(value: AvesThemeBrightness.light, icon: Icons.light_mode_rounded, label: '浅色'),
+                  MacosSegment(value: AvesThemeBrightness.dark, icon: Icons.dark_mode_rounded, label: '深色'),
+                  MacosSegment(value: AvesThemeBrightness.black, icon: Icons.nights_stay_rounded, label: '纯黑'),
+                  MacosSegment(value: AvesThemeBrightness.system, icon: Icons.brightness_auto_rounded, label: '跟随系统'),
+                ],
+                selected: current,
+                onChanged: (brightness) => settings.themeBrightness = brightness,
+              ),
             );
           },
         ),

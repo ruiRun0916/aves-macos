@@ -671,6 +671,7 @@ class _AvesAppState extends State<AvesApp> with WidgetsBindingObserver {
 class AvesScrollBehavior extends MaterialScrollBehavior {
   @override
   Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) {
+    if (Platform.isMacOS) return child;
     final animate = context.select<Settings, bool>((v) => v.animate);
     return animate
         ? StretchingOverscrollIndicator(

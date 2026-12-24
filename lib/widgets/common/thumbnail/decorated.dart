@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:aves/model/entry/entry.dart';
 import 'package:aves/widgets/common/fx/borders.dart';
 import 'package:aves/widgets/common/grid/overlay.dart';
@@ -48,6 +50,8 @@ class const DecoratedThumbnail({
       heroPlaceholderBuilder: heroPlaceholderBuilder,
     );
 
+    final borderRadius = Platform.isMacOS ? BorderRadius.circular(4) : null;
+
     child = Stack(
       fit: StackFit.passthrough,
       children: [
@@ -56,7 +60,8 @@ class const DecoratedThumbnail({
         if (selectable) ...[
           GridItemSelectionOverlay<AvesEntry>(
             item: entry,
-            padding: const EdgeInsets.all(2),
+            borderRadius: borderRadius,
+            padding: const EdgeInsets.all(4),
           ),
           ThumbnailZoomOverlay(
             onZoom: () => OpenViewerNotification(entry).dispatch(context),
@@ -65,6 +70,26 @@ class const DecoratedThumbnail({
         if (highlightable) ThumbnailHighlightOverlay(entry: entry),
       ],
     );
+
+    if (Platform.isMacOS) {
+      return Container(
+        foregroundDecoration: BoxDecoration(
+          borderRadius: borderRadius,
+          border: Border.fromBorderSide(
+            BorderSide(
+              color: borderColor(context).withValues(alpha: 0.5),
+              width: 0.5,
+            ),
+          ),
+        ),
+        width: thumbnailWidth,
+        height: thumbnailHeight,
+        child: ClipRRect(
+          borderRadius: borderRadius!,
+          child: child,
+        ),
+      );
+    }
 
     return Container(
       // `decoration` with sub logical pixel width yields scintillating borders

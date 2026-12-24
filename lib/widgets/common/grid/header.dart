@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:aves/model/selection.dart';
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/model/source/section_keys.dart';
@@ -167,6 +169,14 @@ class const SectionHeader<T>({
   static TextStyle _headerTextStyle(BuildContext context) {
     // specify `height` for accurate paragraph height measurement
     final defaultTextHeight = DefaultTextStyle.of(context).style.height;
+    if (Platform.isMacOS) {
+      return TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.2,
+        height: defaultTextHeight,
+      );
+    }
     return AStyles.sectionTitleStyle(context.knownLocale).copyWith(height: defaultTextHeight);
   }
 }

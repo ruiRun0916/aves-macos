@@ -20,6 +20,8 @@ import 'package:aves/widgets/collection/entry_set_action_delegate.dart';
 import 'package:aves/widgets/collection/selection_bar.dart';
 import 'package:aves/widgets/desktop/desktop_sidebar.dart';
 import 'package:aves/widgets/desktop/desktop_top_bar.dart';
+import 'package:aves/widgets/desktop/macos_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:aves/widgets/common/bars/bottom_bar/bottom_bar.dart';
 import 'package:aves/widgets/common/bars/bottom_bar/common.dart';
 import 'package:aves/widgets/common/basic/draggable_scrollbar/notifications.dart';
@@ -97,6 +99,10 @@ class _CollectionPageState extends State<CollectionPage> {
   late CollectionLens _collection;
   final StreamController<DraggableScrollbarEvent> _draggableScrollBarEventStreamController = StreamController.broadcast();
   int _desktopFocusIndex = -1;
+  static const String _sidebarWidthPrefKey = 'aves_macos_sidebar_width';
+  static const double _defaultSidebarWidth = 236.0;
+  static double _cachedSidebarWidth = _defaultSidebarWidth;
+  double _sidebarWidth = _cachedSidebarWidth;
 
   @override
   void initState() {
@@ -118,11 +124,32 @@ class _CollectionPageState extends State<CollectionPage> {
       MacosFolderManager.instance.addListener(_onMacosFoldersChanged);
       MacosFolderManager.instance.init();
       HardwareKeyboard.instance.addHandler(_onGridHardwareKeyEvent);
+      _loadSidebarWidth();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<PageRoutingInfo>().setCurrentCollection(_collection);
       _checkInitHighlight();
     });
+  }
+
+  Future<void> _loadSidebarWidth() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getDouble(_sidebarWidthPrefKey);
+      if (saved != null && mounted) {
+        final clamped = saved.clamp(180.0, 400.0);
+        _cachedSidebarWidth = clamped;
+        setState(() => _sidebarWidth = clamped);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveSidebarWidth() async {
+    _cachedSidebarWidth = _sidebarWidth;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_sidebarWidthPrefKey, _sidebarWidth);
+    } catch (_) {}
   }
 
   void _onMacosFoldersChanged() {
@@ -157,6 +184,14 @@ class _CollectionPageState extends State<CollectionPage> {
     final key = event.logicalKey;
     final meta = HardwareKeyboard.instance.isMetaPressed;
 
+    if (meta && key == LogicalKeyboardKey.keyA) {
+      try {
+        final selection = context.read<Selection<AvesEntry>>();
+        selection.select();
+        selection.addToSelection(_collection.sortedEntries);
+        return true;
+      } catch (_) {}
+    }
     if (meta && key == LogicalKeyboardKey.keyO) {
       () async {
         if (await MacosFolderManager.instance.chooseSingleFolder()) {
@@ -250,29 +285,53 @@ class _CollectionPageState extends State<CollectionPage> {
         return false;
       },
       child: AvesScaffold(
-        body: Row(
+        body: Stack(
           children: [
-            if (canNavigate) ...[
-              DesktopSidebar(
-                collection: _collection,
-                onFoldersChanged: _reloadForMacosFolders,
-              ),
-              const VerticalDivider(width: 1, thickness: 1),
-            ],
-            Expanded(
-              child: Column(
-                children: [
-                  DesktopTopBar(
+            Row(
+              children: [
+                if (canNavigate) ...[
+                  DesktopSidebar(
+                    width: _sidebarWidth,
                     collection: _collection,
                     onFoldersChanged: _reloadForMacosFolders,
-                    onRefresh: () => widget.source.init(scope: CollectionSource.fullScope),
                   ),
-                  Expanded(
-                    child: hasFolders ? _buildBody(context) : _buildChooseFolderPrompt(context),
-                  ),
+                  Container(width: 1, color: MacosPalette.of(context).divider),
                 ],
-              ),
+                Expanded(
+                  child: Column(
+                    children: [
+                      DesktopTopBar(
+                        collection: _collection,
+                        onFoldersChanged: _reloadForMacosFolders,
+                        onRefresh: () => widget.source.init(scope: CollectionSource.fullScope),
+                      ),
+                      Expanded(
+                        child: hasFolders ? _buildBody(context) : _buildChooseFolderPrompt(context),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
+            if (canNavigate)
+              Positioned(
+                left: _sidebarWidth - 4,
+                top: 0,
+                bottom: 0,
+                width: 9,
+                child: MacosSplitResizer(
+                  onDragDelta: (dx) {
+                    setState(() {
+                      _sidebarWidth = (_sidebarWidth + dx).clamp(180.0, 400.0);
+                    });
+                  },
+                  onDragEnd: _saveSidebarWidth,
+                  onReset: () {
+                    setState(() => _sidebarWidth = _defaultSidebarWidth);
+                    _saveSidebarWidth();
+                  },
+                ),
+              ),
           ],
         ),
         bottomNavigationBar: BottomBarCommon.showBottomSelectionBar<AvesEntry>(context)
@@ -316,40 +375,39 @@ class _CollectionPageState extends State<CollectionPage> {
   }
 
   Widget _buildChooseFolderPrompt(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final palette = MacosPalette.of(context);
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
+        constraints: const BoxConstraints(maxWidth: 400),
         child: Container(
           padding: const EdgeInsets.all(28),
           decoration: BoxDecoration(
-            color: cs.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+            color: palette.cardBg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: palette.divider),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 64,
-                height: 64,
+                width: 58,
+                height: 58,
                 decoration: BoxDecoration(
-                  color: cs.primaryContainer,
+                  color: palette.selectedBg,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.folder_special_rounded, size: 32, color: cs.primary),
+                child: Icon(Icons.folder_open_rounded, size: 28, color: palette.accent),
               ),
               const SizedBox(height: 16),
               Text(
                 '选择要管理的图片文件夹',
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: palette.primaryText),
               ),
               const SizedBox(height: 8),
               Text(
                 'Aves 只会扫描并显示你指定的文件夹里的图片，\n不会混入桌面或下载目录里的其他无关文件。',
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.5),
+                style: TextStyle(fontSize: 12.5, color: palette.secondaryText, height: 1.5),
               ),
               const SizedBox(height: 20),
               FilledButton.icon(
@@ -358,8 +416,8 @@ class _CollectionPageState extends State<CollectionPage> {
                     await _reloadForMacosFolders();
                   }
                 },
-                icon: const Icon(Icons.folder_open_rounded, size: 18),
-                label: const Text('选择图片文件夹 (⌘O)'),
+                icon: const Icon(Icons.folder_open_rounded, size: 16),
+                label: const Text('选择图片文件夹 (⌘O)', style: TextStyle(fontSize: 13)),
               ),
             ],
           ),

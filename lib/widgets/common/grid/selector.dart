@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:aves/model/selection.dart';
@@ -7,7 +8,10 @@ import 'package:aves/widgets/common/basic/gestures/gesture_detector.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
 import 'package:aves/widgets/common/extensions/media_query.dart';
 import 'package:aves/widgets/common/grid/sections/list_layout.dart';
+import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves_utils/aves_utils.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -43,6 +47,14 @@ class _GridSelectionGestureDetectorState<T> extends State<GridSelectionGestureDe
   Timer? _scrollMonitoringTimer;
   var _isScrolling = false;
 
+  // Desktop marquee box selection state
+  Offset? _marqueeStartLayout;
+  Offset? _marqueeCurrentLocal;
+  Rect? _marqueeViewportRect;
+  Set<T> _marqueeBaseSelection = {};
+  Timer? _marqueeScrollTimer;
+  double _marqueeScrollSpeed = 0;
+
   List<T> get items => widget.items;
 
   ScrollController get scrollController => widget.scrollController;
@@ -77,6 +89,7 @@ class _GridSelectionGestureDetectorState<T> extends State<GridSelectionGestureDe
   void dispose() {
     _unregisterWidget(widget);
     _stopScrollMonitoringTimer();
+    _marqueeScrollTimer?.cancel();
     super.dispose();
   }
 
@@ -91,7 +104,7 @@ class _GridSelectionGestureDetectorState<T> extends State<GridSelectionGestureDe
   @override
   Widget build(BuildContext context) {
     final selectable = widget.selectable;
-    return AGestureDetector(
+    Widget content = AGestureDetector(
       onLongPressStart: selectable
           ? (details) {
               if (_isScrolling) return;
@@ -141,6 +154,177 @@ class _GridSelectionGestureDetectorState<T> extends State<GridSelectionGestureDe
       longPressTimeout: settings.longPressTimeout,
       child: widget.child,
     );
+
+    if (Platform.isMacOS && selectable) {
+      content = Stack(
+        children: [
+          RawGestureDetector(
+            behavior: HitTestBehavior.translucent,
+            gestures: {
+              _ConditionalPanGestureRecognizer: GestureRecognizerFactoryWithHandlers<_ConditionalPanGestureRecognizer>(
+                () => _ConditionalPanGestureRecognizer(
+                  debugOwner: this,
+                  allowPointer: _shouldAllowMarquee,
+                ),
+                (instance) {
+                  instance
+                    ..onStart = _onMarqueeStart
+                    ..onUpdate = _onMarqueeUpdate
+                    ..onEnd = (_) {
+                      _onMarqueeEnd();
+                    }
+                    ..onCancel = () {
+                      _onMarqueeEnd();
+                    };
+                },
+              ),
+            },
+            child: content,
+          ),
+          if (_marqueeViewportRect != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _MacosMarqueePainter(
+                    rect: _marqueeViewportRect!,
+                    accent: MacosPalette.of(context).accent,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
+    return content;
+  }
+
+  bool _shouldAllowMarquee(PointerEvent event) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return false;
+    final local = box.globalToLocal(event.position);
+    if (HardwareKeyboard.instance.isShiftPressed) return true;
+
+    final item = _getItemAt(local);
+    if (item == null) return true;
+
+    final selection = context.read<Selection<T>>();
+    if (selection.isSelecting && !selection.isSelected([item])) {
+      return true;
+    }
+    return false;
+  }
+
+  void _onMarqueeStart(DragStartDetails details) {
+    if (!scrollController.hasClients) return;
+    final local = details.localPosition;
+    _marqueeStartLayout = Offset(local.dx, local.dy + scrollController.offset - appBarHeight);
+    _marqueeCurrentLocal = local;
+    final selection = context.read<Selection<T>>();
+    final additive = HardwareKeyboard.instance.isShiftPressed || HardwareKeyboard.instance.isMetaPressed;
+    _marqueeBaseSelection = additive ? Set<T>.from(selection.selectedItems) : <T>{};
+    if (!selection.isSelecting) {
+      selection.select();
+    }
+    _updateMarqueeSelection();
+  }
+
+  void _onMarqueeUpdate(DragUpdateDetails details) {
+    if (_marqueeStartLayout == null || !scrollController.hasClients) return;
+    _marqueeCurrentLocal = details.localPosition;
+    _updateMarqueeEdgeScroll(details.localPosition.dy);
+    _updateMarqueeSelection();
+  }
+
+  void _onMarqueeEnd() {
+    _marqueeScrollTimer?.cancel();
+    _marqueeScrollTimer = null;
+    _marqueeScrollSpeed = 0;
+    if (_marqueeStartLayout == null && _marqueeViewportRect == null) return;
+    final selection = context.read<Selection<T>>();
+    if (selection.isSelecting && selection.selectedItemCount == 0) {
+      selection.browse();
+    }
+    setState(() {
+      _marqueeStartLayout = null;
+      _marqueeCurrentLocal = null;
+      _marqueeViewportRect = null;
+    });
+  }
+
+  void _updateMarqueeEdgeScroll(double localDy) {
+    if (!scrollController.hasClients) return;
+    final viewportHeight = scrollController.position.viewportDimension;
+    const edgeZone = 44.0;
+    double speed = 0;
+    if (localDy < edgeZone) {
+      speed = -((edgeZone - localDy) / edgeZone).clamp(0.1, 1.0) * 14.0;
+    } else if (localDy > viewportHeight - edgeZone) {
+      speed = ((localDy - (viewportHeight - edgeZone)) / edgeZone).clamp(0.1, 1.0) * 14.0;
+    }
+    _marqueeScrollSpeed = speed;
+    if (speed == 0) {
+      _marqueeScrollTimer?.cancel();
+      _marqueeScrollTimer = null;
+      return;
+    }
+    _marqueeScrollTimer ??= Timer.periodic(const Duration(milliseconds: 16), (_) {
+      if (!mounted || !scrollController.hasClients || _marqueeScrollSpeed == 0) return;
+      final next = (scrollController.offset + _marqueeScrollSpeed).clamp(
+        0.0,
+        scrollController.position.maxScrollExtent,
+      );
+      if (next != scrollController.offset) {
+        scrollController.jumpTo(next);
+        _updateMarqueeSelection();
+      }
+    });
+  }
+
+  void _updateMarqueeSelection() {
+    final startLayout = _marqueeStartLayout;
+    final currentLocal = _marqueeCurrentLocal;
+    if (startLayout == null || currentLocal == null || !scrollController.hasClients) return;
+
+    final currentLayout = Offset(
+      currentLocal.dx,
+      currentLocal.dy + scrollController.offset - appBarHeight,
+    );
+    var layoutRect = Rect.fromPoints(startLayout, currentLayout);
+    if (context.isRtl) {
+      final w = scrollableWidth;
+      layoutRect = Rect.fromLTRB(w - layoutRect.right, layoutRect.top, w - layoutRect.left, layoutRect.bottom);
+    }
+
+    final sectionedListLayout = context.read<SectionedListLayout<T>>();
+    final hit = <T>{};
+    for (final sl in sectionedListLayout.sectionLayouts) {
+      if (sl.maxOffset < layoutRect.top || sl.minOffset > layoutRect.bottom) continue;
+      final sectionItems = sectionedListLayout.sections[sl.sectionKey];
+      if (sectionItems == null) continue;
+      for (final item in sectionItems) {
+        final rect = sectionedListLayout.getTileRect(item);
+        if (rect != null && rect.overlaps(layoutRect)) {
+          hit.add(item);
+        }
+      }
+    }
+
+    final selection = context.read<Selection<T>>();
+    final target = <T>{..._marqueeBaseSelection, ...hit};
+    final current = selection.selectedItems;
+    final toAdd = target.difference(current);
+    final toRemove = current.difference(target);
+    if (toAdd.isNotEmpty) selection.addToSelection(toAdd);
+    if (toRemove.isNotEmpty) selection.removeFromSelection(toRemove);
+
+    final startViewport = Offset(
+      startLayout.dx,
+      startLayout.dy - scrollController.offset + appBarHeight,
+    );
+    setState(() {
+      _marqueeViewportRect = Rect.fromPoints(startViewport, currentLocal);
+    });
   }
 
   void _onScrollChanged() {
@@ -242,5 +426,54 @@ class _GridSelectionGestureDetectorState<T> extends State<GridSelectionGestureDe
     } else {
       removeRange(min(_fromIndex, toIndex), max(_fromIndex, toIndex) + 1);
     }
+  }
+}
+
+class _ConditionalPanGestureRecognizer extends PanGestureRecognizer {
+  final bool Function(PointerEvent event) allowPointer;
+
+  _ConditionalPanGestureRecognizer({
+    super.debugOwner,
+    required this.allowPointer,
+  });
+
+  @override
+  bool isPointerAllowed(PointerEvent event) {
+    if (event.buttons != kPrimaryButton) return false;
+    if (!allowPointer(event)) return false;
+    return super.isPointerAllowed(event);
+  }
+}
+
+class _MacosMarqueePainter extends CustomPainter {
+  final Rect rect;
+  final Color accent;
+
+  const _MacosMarqueePainter({
+    required this.rect,
+    required this.accent,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(2));
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = accent.withValues(alpha: 0.14)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = accent.withValues(alpha: 0.85)
+        ..strokeWidth = 1.0
+        ..style = PaintingStyle.stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MacosMarqueePainter oldDelegate) {
+    return oldDelegate.rect != rect || oldDelegate.accent != accent;
   }
 }

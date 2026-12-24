@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:aves/model/selection.dart';
 import 'package:aves/theme/durations.dart';
 import 'package:aves/theme/icons.dart';
 import 'package:aves/widgets/common/identity/icons/overlay.dart';
+import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -35,11 +38,16 @@ class const GridItemSelectionOverlay<T>({
                       scale: animation,
                       child: child,
                     ),
-                    child: OverlayIcon(
-                      key: ValueKey(selectedRatio == 1),
-                      icon: selectedRatio == 1 ? AIcons.selected : AIcons.unselected,
-                      margin: EdgeInsets.zero,
-                    ),
+                    child: Platform.isMacOS
+                        ? _MacosSelectionBadge(
+                            key: ValueKey(selectedRatio == 1),
+                            selected: selectedRatio == 1,
+                          )
+                        : OverlayIcon(
+                            key: ValueKey(selectedRatio == 1),
+                            icon: selectedRatio == 1 ? AIcons.selected : AIcons.unselected,
+                            margin: EdgeInsets.zero,
+                          ),
                   ),
                 );
               },
@@ -57,6 +65,14 @@ class const GridItemSelectionOverlay<T>({
           borderRadius: borderRadius,
         );
       case 1:
+        if (Platform.isMacOS) {
+          final accent = MacosPalette.of(context).accent;
+          return BoxDecoration(
+            color: accent.withValues(alpha: 0.14),
+            border: Border.all(color: accent, width: 2.5),
+            borderRadius: borderRadius,
+          );
+        }
         return BoxDecoration(
           color: _getSelectionColor(context),
           borderRadius: borderRadius,
@@ -78,4 +94,31 @@ class const GridItemSelectionOverlay<T>({
   }
 
   Color _getSelectionColor(BuildContext context) => Theme.of(context).colorScheme.primary.withValues(alpha: .6);
+}
+
+class _MacosSelectionBadge extends StatelessWidget {
+  final bool selected;
+
+  const _MacosSelectionBadge({super.key, required this.selected});
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = MacosPalette.of(context).accent;
+    return Container(
+      width: 20,
+      height: 20,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: selected ? accent : Colors.black.withValues(alpha: 0.32),
+        border: Border.all(color: Colors.white, width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 4,
+          ),
+        ],
+      ),
+      child: selected ? const Icon(Icons.check_rounded, size: 13, color: Colors.white) : null,
+    );
+  }
 }

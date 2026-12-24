@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:aves/app_mode.dart';
 import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/entry/extensions/multipage.dart';
@@ -12,6 +14,7 @@ import 'package:aves/widgets/viewer/page_entry_builder.dart';
 import 'package:aves/widgets/viewer/visual/entry_page_view.dart';
 import 'package:aves_magnifier/aves_magnifier.dart';
 import 'package:collection/collection.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -38,47 +41,59 @@ class _MultiEntryScrollerState extends State<MultiEntryScroller> with AutomaticK
   Widget build(BuildContext context) {
     super.build(context);
 
+    final pageView = PageView.builder(
+      // key is expected by test driver
+      key: const Key('horizontal-pageview'),
+      scrollDirection: Axis.horizontal,
+      controller: pageController,
+      physics: MagnifierScrollerPhysics(
+        gestureSettings: MediaQuery.gestureSettingsOf(context),
+        parent: const BouncingScrollPhysics(),
+      ),
+      onPageChanged: widget.onPageChanged,
+      itemBuilder: (context, index) {
+        final mainEntry = entries[index % entries.length];
+
+        final child = mainEntry.isMultiPage
+            ? PageEntryBuilder(
+                multiPageController: context.read<MultiPageConductor>().getController(mainEntry),
+                builder: (pageEntry) => _buildViewer(mainEntry, pageEntry: pageEntry),
+              )
+            : _buildViewer(mainEntry);
+
+        return Selector<Settings, bool>(
+          selector: (context, s) => s.animate,
+          builder: (context, animate, child) {
+            final appMode = context.watch<ValueNotifier<AppMode>>().value;
+            final isSlideshow = <AppMode>{.screenSaver, .slideshow}.contains(appMode);
+            if (!animate && !isSlideshow) return child!;
+            return ListenableBuilder(
+              listenable: pageController,
+              builder: viewerController.transition.builder(pageController, index),
+              child: child,
+            );
+          },
+          child: child,
+        );
+      },
+      itemCount: viewerController.repeat ? null : entries.length,
+    );
+
     return MagnifierGestureDetectorScope(
       axis: const [Axis.horizontal, Axis.vertical],
       child: NotificationListener(
         onNotification: _handleNotification,
-        child: PageView.builder(
-          // key is expected by test driver
-          key: const Key('horizontal-pageview'),
-          scrollDirection: Axis.horizontal,
-          controller: pageController,
-          physics: MagnifierScrollerPhysics(
-            gestureSettings: MediaQuery.gestureSettingsOf(context),
-            parent: const BouncingScrollPhysics(),
-          ),
-          onPageChanged: widget.onPageChanged,
-          itemBuilder: (context, index) {
-            final mainEntry = entries[index % entries.length];
-
-            final child = mainEntry.isMultiPage
-                ? PageEntryBuilder(
-                    multiPageController: context.read<MultiPageConductor>().getController(mainEntry),
-                    builder: (pageEntry) => _buildViewer(mainEntry, pageEntry: pageEntry),
-                  )
-                : _buildViewer(mainEntry);
-
-            return Selector<Settings, bool>(
-              selector: (context, s) => s.animate,
-              builder: (context, animate, child) {
-                final appMode = context.watch<ValueNotifier<AppMode>>().value;
-                final isSlideshow = <AppMode>{.screenSaver, .slideshow}.contains(appMode);
-                if (!animate && !isSlideshow) return child!;
-                return ListenableBuilder(
-                  listenable: pageController,
-                  builder: viewerController.transition.builder(pageController, index),
-                  child: child,
-                );
-              },
-              child: child,
-            );
-          },
-          itemCount: viewerController.repeat ? null : entries.length,
-        ),
+        child: Platform.isMacOS
+            ? ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(
+                  dragDevices: {
+                    ...ScrollConfiguration.of(context).dragDevices,
+                    PointerDeviceKind.mouse,
+                  },
+                ),
+                child: pageView,
+              )
+            : pageView,
       ),
     );
   }

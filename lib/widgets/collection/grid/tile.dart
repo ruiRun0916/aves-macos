@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:aves/app_mode.dart';
 import 'package:aves/model/entry/entry.dart';
@@ -7,15 +8,18 @@ import 'package:aves/model/selection.dart';
 import 'package:aves/model/source/collection_lens.dart';
 import 'package:aves/services/common/services.dart';
 import 'package:aves/services/intent_service.dart';
+import 'package:aves/widgets/collection/entry_set_action_delegate.dart';
 import 'package:aves/widgets/collection/grid/list_details.dart';
 import 'package:aves/widgets/collection/grid/list_details_theme.dart';
 import 'package:aves/widgets/common/grid/scaling.dart';
 import 'package:aves/widgets/common/providers/viewer_entry_provider.dart';
 import 'package:aves/widgets/common/thumbnail/decorated.dart';
 import 'package:aves/widgets/common/thumbnail/notifications.dart';
+import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/viewer/action/entry_action_delegate.dart';
 import 'package:aves/widgets/viewer/hero.dart';
 import 'package:aves_model/aves_model.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -27,6 +31,8 @@ class const InteractiveTile({
   required final TileLayout tileLayout,
   final ValueNotifier<bool>? isScrollingNotifier,
 }) extends StatelessWidget {
+  static AvesEntry? _lastDesktopAnchor;
+
   @override
   Widget build(BuildContext context) {
     Widget child = InkWell(
@@ -35,6 +41,27 @@ class const InteractiveTile({
         switch (appMode) {
           case .main:
             final selection = context.read<Selection<AvesEntry>>();
+            if (Platform.isMacOS) {
+              final isMeta = HardwareKeyboard.instance.isMetaPressed;
+              final isShift = HardwareKeyboard.instance.isShiftPressed;
+              if (isMeta) {
+                selection.select();
+                selection.toggleSelection(entry);
+                _lastDesktopAnchor = entry;
+                return;
+              }
+              if (isShift && _lastDesktopAnchor != null) {
+                final entries = collection.sortedEntries;
+                final a = entries.indexOf(_lastDesktopAnchor!);
+                final b = entries.indexOf(entry);
+                if (a != -1 && b != -1) {
+                  selection.select();
+                  selection.addToSelection(entries.sublist(min(a, b), max(a, b) + 1));
+                  return;
+                }
+              }
+            }
+            _lastDesktopAnchor = entry;
             if (selection.isSelecting) {
               selection.toggleSelection(entry);
             } else {
@@ -67,12 +94,22 @@ class const InteractiveTile({
     );
 
     if (Platform.isMacOS) {
-      child = MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onSecondaryTapUp: (details) => _showDesktopContextMenu(context, details.globalPosition),
-          child: child,
+      final isSelecting = context.select<Selection<AvesEntry>, bool>((s) => s.isSelecting);
+      final isSelected = context.select<Selection<AvesEntry>, bool>((s) => s.isSelected({entry}));
+      final draggedEntries = (isSelecting && isSelected) ? context.read<Selection<AvesEntry>>().selectedItems.toList() : [entry];
+
+      child = MacosDraggable<List<AvesEntry>>(
+        data: draggedEntries,
+        maxSimultaneousDrags: (!isSelecting || isSelected) ? 1 : 0,
+        feedback: MacosDragFeedback(entries: draggedEntries),
+        childWhenDragging: Opacity(opacity: 0.35, child: child),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onSecondaryTapUp: (details) => _showDesktopContextMenu(context, details.globalPosition),
+            child: child,
+          ),
         ),
       );
     }
@@ -84,31 +121,59 @@ class const InteractiveTile({
     final isFav = favourites.isFavourite(entry);
     final selection = context.read<Selection<AvesEntry>>();
     final isSelected = selection.isSelected({entry});
+    final isBatch = selection.isSelecting && isSelected && selection.selectedItemCount > 1;
 
-    final chosen = await showMenu<String>(
+    final chosen = await showMacosContextMenu<String>(
       context: context,
-      position: RelativeRect.fromLTRB(globalPosition.dx, globalPosition.dy, globalPosition.dx + 1, globalPosition.dy + 1),
+      position: globalPosition,
+      minWidth: 215,
       items: [
-        const PopupMenuItem(value: 'open', child: Text('查看大图')),
-        PopupMenuItem(value: 'fav', child: Text(isFav ? '取消收藏' : '收藏')),
-        PopupMenuItem(value: 'select', child: Text(isSelected ? '取消选中' : '选中')),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: 'move', child: Text('移动到相册...')),
-        const PopupMenuItem(value: 'copy', child: Text('复制到相册...')),
-        const PopupMenuItem(value: 'rename', child: Text('重命名...')),
-        const PopupMenuItem(value: 'tags', child: Text('编辑标签...')),
-        const PopupMenuItem(value: 'rating', child: Text('评分...')),
-        const PopupMenuItem(value: 'rotate', child: Text('顺时针旋转 90°')),
-        const PopupMenuItem(value: 'flip', child: Text('水平翻转')),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: 'finder', child: Text('在访达中显示')),
-        const PopupMenuItem(value: 'copy_path', child: Text('复制文件路径')),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: 'delete', child: Text('移到废纸篓')),
+        if (isBatch) MacosMenuHeader('已选 ${selection.selectedItemCount} 项'),
+        if (!isBatch) ...[
+          const MacosMenuItem(value: 'open', label: '查看大图', icon: Icons.open_in_full_rounded, shortcut: 'Space'),
+          MacosMenuItem(value: 'fav', label: isFav ? '取消收藏' : '收藏', icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded, shortcut: 'F'),
+          MacosMenuItem(value: 'select', label: isSelected ? '取消选中' : '选中', icon: isSelected ? Icons.check_box_outlined : Icons.check_box_outline_blank_rounded),
+          const MacosMenuDivider(),
+        ],
+        const MacosMenuItem(value: 'move', label: '移动到相册...', icon: Icons.drive_file_move_outlined),
+        const MacosMenuItem(value: 'copy', label: '复制到相册...', icon: Icons.copy_rounded),
+        if (!isBatch) const MacosMenuItem(value: 'rename', label: '重命名...', icon: Icons.drive_file_rename_outline_rounded),
+        const MacosMenuItem(value: 'tags', label: '编辑标签...', icon: Icons.label_outline_rounded),
+        const MacosMenuItem(value: 'rating', label: '评分...', icon: Icons.star_outline_rounded),
+        const MacosMenuItem(value: 'rotate', label: '顺时针旋转 90°', icon: Icons.rotate_right_rounded, shortcut: 'R'),
+        const MacosMenuItem(value: 'flip', label: '水平翻转', icon: Icons.flip_rounded),
+        if (!isBatch) ...[
+          const MacosMenuDivider(),
+          const MacosMenuItem(value: 'finder', label: '在访达中显示', icon: Icons.folder_open_rounded),
+          const MacosMenuItem(value: 'copy_path', label: '复制文件路径', icon: Icons.link_rounded),
+        ],
+        const MacosMenuDivider(),
+        const MacosMenuItem(value: 'delete', label: '移到废纸篓', icon: Icons.delete_outline_rounded, shortcut: '⌘⌫', destructive: true),
       ],
     );
 
     if (chosen == null || !context.mounted) return;
+    if (isBatch) {
+      final setDelegate = EntrySetActionDelegate();
+      switch (chosen) {
+        case 'move':
+          setDelegate.onActionSelected(context, EntrySetAction.move);
+        case 'copy':
+          setDelegate.onActionSelected(context, EntrySetAction.copy);
+        case 'tags':
+          setDelegate.onActionSelected(context, EntrySetAction.editTags);
+        case 'rating':
+          setDelegate.onActionSelected(context, EntrySetAction.editRating);
+        case 'rotate':
+          setDelegate.onActionSelected(context, EntrySetAction.rotateCW);
+        case 'flip':
+          setDelegate.onActionSelected(context, EntrySetAction.flip);
+        case 'delete':
+          setDelegate.onActionSelected(context, EntrySetAction.delete);
+      }
+      return;
+    }
+
     final delegate = EntryActionDelegate(entry, entry, collection);
     switch (chosen) {
       case 'open':
