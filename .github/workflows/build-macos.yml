@@ -1,0 +1,50 @@
+name: Build macOS App
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies & generate l10n
+        run: |
+          flutter config --enable-macos-desktop
+          flutter pub get
+          flutter gen-l10n
+
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/
+
+      - name: Build macOS Release
+        run: flutter build macos --release
+
+      - name: Package Aves.app
+        run: |
+          cd build/macos/Build/Products/Release
+          APP_NAME=$(ls -d *.app | head -n 1)
+          echo "Found app bundle: $APP_NAME"
+          zip -r -y "$GITHUB_WORKSPACE/Aves-macOS.zip" "$APP_NAME"
+          ls -lh "$GITHUB_WORKSPACE/Aves-macOS.zip"
+
+      - name: Upload macOS App Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aves-macOS
+          path: Aves-macOS.zip
+          retention-days: 30
