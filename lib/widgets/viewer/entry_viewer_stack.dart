@@ -296,8 +296,8 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
                         if (Platform.isMacOS) {
                           children.add(
                             Positioned(
-                              top: 10,
-                              left: 10,
+                              top: 12,
+                              left: 88,
                               child: _MacosViewerBackButton(
                                 onPressed: () => Navigator.maybeOf(context)?.pop(),
                               ),

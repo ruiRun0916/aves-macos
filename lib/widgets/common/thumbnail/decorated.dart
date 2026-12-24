@@ -23,7 +23,7 @@ class const DecoratedThumbnail({
 }) extends StatelessWidget {
   static Color borderColor(BuildContext context) => Theme.of(context).dividerColor;
 
-  static double borderWidth(BuildContext context) => AvesBorder.straightBorderWidth(context);
+  static double borderWidth(BuildContext context) => Platform.isMacOS ? 0 : AvesBorder.straightBorderWidth(context);
 
   @override
   Widget build(BuildContext context) {
@@ -75,12 +75,6 @@ class const DecoratedThumbnail({
       return Container(
         foregroundDecoration: BoxDecoration(
           borderRadius: borderRadius,
-          border: Border.fromBorderSide(
-            BorderSide(
-              color: borderColor(context).withValues(alpha: 0.5),
-              width: 0,
-            ),
-          ),
         ),
         width: thumbnailWidth,
         height: thumbnailHeight,

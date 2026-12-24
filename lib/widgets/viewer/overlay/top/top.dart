@@ -102,7 +102,7 @@ class const ViewerTopOverlay({
                     child: SafeArea(
                       bottom: false,
                       minimum: EdgeInsets.only(
-                        left: viewInsetsPadding.left + (Platform.isMacOS ? 76 : 0),
+                        left: viewInsetsPadding.left + (Platform.isMacOS ? 162 : 0),
                         top: viewInsetsPadding.top,
                         right: viewInsetsPadding.right,
                       ),

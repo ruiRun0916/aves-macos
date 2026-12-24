@@ -17,14 +17,20 @@ class _DropTargetRegistration {
   _DropTargetRegistration({required this.key, required this.onDrop});
 }
 
-/// A photos-style lifted image card that follows the pointer live.
+/// Apple Photos native-style drag card:
+/// - Inside the grid (to the right of the sidebar divider): matches the EXACT grid tile size (no giant blowup!).
+/// - Over the sidebar (to the left of the divider): smoothly shrinks down to a compact 56x56 thumbnail pill
+///   so it doesn't obscure the album list underneath.
+/// - Uses smooth Curves.easeOutCubic transitions for both scale and elevation.
 class _MacosLiftedPhotoCard extends StatelessWidget {
   final List<AvesEntry> entries;
-  final ValueListenable<Offset>? positionListenable;
+  final Size originSize;
+  final bool overSidebar;
 
   const _MacosLiftedPhotoCard({
     required this.entries,
-    this.positionListenable,
+    required this.originSize,
+    required this.overSidebar,
   });
 
   @override
@@ -32,86 +38,72 @@ class _MacosLiftedPhotoCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
 
-    final child = Material(
-      color: Colors.transparent,
-      child: SizedBox(
-        width: 220,
-        height: 220,
-        child: Stack(
-          alignment: Alignment.center,
-          clipBehavior: Clip.none,
-          children: [
-            Transform.scale(
-              scale: 1.06,
-              child: Container(
-                width: 180,
-                height: 180,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.28),
-                      blurRadius: 32,
-                      spreadRadius: -2,
-                      offset: const Offset(0, 14),
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.14),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
+    final targetWidth = overSidebar ? 56.0 : originSize.width.clamp(64.0, 340.0);
+    final targetHeight = overSidebar ? 56.0 : originSize.height.clamp(64.0, 340.0);
+
+    // Slight lift scale (1.0 in grid, 1.0 compact pill in sidebar; NO aggressive 1.06 blowup)
+    return IgnorePointer(
+      child: AnimatedAlign(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.center,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          width: targetWidth,
+          height: targetHeight,
+          transformAlignment: Alignment.center,
+          transform: Matrix4.identity()..scale(overSidebar ? 0.92 : 1.0),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(overSidebar ? 8 : 2),
+            border: overSidebar ? Border.all(color: Colors.white, width: 1.5) : null,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: overSidebar ? 0.26 : 0.22),
+                blurRadius: overSidebar ? 18 : 14,
+                offset: Offset(0, overSidebar ? 8 : 6),
+              ),
+            ],
+          ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(overSidebar ? 6.5 : 2),
                   child: Image.file(
                     File(entries.first.path ?? ''),
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => Container(
                       color: isDark ? const Color(0xFF2C2C30) : const Color(0xFFE8E8ED),
-                      child: Icon(Icons.image_rounded, size: 40, color: Colors.grey),
+                      child: const Icon(Icons.image_rounded, color: Colors.grey),
                     ),
                   ),
                 ),
               ),
-            ),
-            if (entries.length > 1)
-              Positioned(
-                top: 14,
-                right: 14,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white, width: 1.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.25),
-                        blurRadius: 6,
-                      ),
-                    ],
-                  ),
-                  child: Text(
-                    '${entries.length} 张',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
+              if (entries.length > 1)
+                Positioned(
+                  top: -8,
+                  right: -8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(color: Colors.white, width: 1.5),
+                      boxShadow: [
+                        BoxShadow(color: Colors.black.withValues(alpha: 0.22), blurRadius: 4),
+                      ],
+                    ),
+                    child: Text(
+                      '${entries.length}',
+                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
-      ),
-    );
-
-    // SizedBox 220x220, Transform.translate centers it on the pointer without double-offset.
-    return IgnorePointer(
-      child: Transform.translate(
-        offset: const Offset(-110, -110),
-        child: child,
       ),
     );
   }
@@ -127,6 +119,9 @@ class MacosDesktopDragController {
   bool get isDragging => _triggered;
 
   final ValueNotifier<Offset> _positionNotifier = ValueNotifier<Offset>(Offset.zero);
+  Size _originSize = const Size(160, 160);
+  double? sidebarRightEdge;
+  bool _overSidebar = false;
   OverlayEntry? _overlayEntry;
   OverlayEntry? _feedbackEntry;
   final Map<String, _DropTargetRegistration> _targets = {};
@@ -161,11 +156,12 @@ class MacosDesktopDragController {
 
   void setOnHoverChanged(VoidCallback cb) => _onHoverChanged = cb;
 
-  void armDrag(List<AvesEntry> entries, Offset pointerDownPosition) {
+  void armDrag(List<AvesEntry> entries, Offset pointerDownPosition, {Size? originSize}) {
     if (entries.isEmpty) return;
     _cancelPending();
     _pendingEntries = List.unmodifiable(entries);
     _startPosition = pointerDownPosition;
+    if (originSize != null && originSize.width > 0) _originSize = originSize;
     _altPressed = HardwareKeyboard.instance.isAltPressed;
     _attachListener();
   }
@@ -239,6 +235,7 @@ class MacosDesktopDragController {
     _pendingEntries = null;
     _startPosition = null;
     _hoveredCode = null;
+    _overSidebar = (sidebarRightEdge != null && position.dx < sidebarRightEdge!);
     _positionNotifier.value = position;
 
     // Use HardwareKeyboard / global pointer route for move + up, and insert ONLY
@@ -255,10 +252,32 @@ class MacosDesktopDragController {
         return ValueListenableBuilder<Offset>(
           valueListenable: _positionNotifier,
           builder: (_, pos, __) {
+            final edge = sidebarRightEdge;
+            final overSidebar = edge != null && pos.dx < edge;
+            final boxW = overSidebar ? 56.0 : _originSize.width.clamp(64.0, 340.0);
+            final boxH = overSidebar ? 56.0 : _originSize.height.clamp(64.0, 340.0);
             return Positioned(
               left: pos.dx,
               top: pos.dy,
-              child: _MacosLiftedPhotoCard(entries: _draggedEntries),
+              child: Transform.translate(
+                offset: Offset(-boxW / 2, -boxH / 2),
+                child: SizedBox(
+                  width: boxW,
+                  height: boxH,
+                  child: OverflowBox(
+                    alignment: Alignment.center,
+                    minWidth: 0,
+                    minHeight: 0,
+                    maxWidth: 400,
+                    maxHeight: 400,
+                    child: _MacosLiftedPhotoCard(
+                      entries: _draggedEntries,
+                      originSize: _originSize,
+                      overSidebar: overSidebar,
+                    ),
+                  ),
+                ),
+              ),
             );
           },
         );

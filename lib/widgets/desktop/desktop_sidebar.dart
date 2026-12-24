@@ -54,6 +54,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
   bool _libraryExpanded = true;
   bool _albumsExpanded = true;
   final Set<String> _expandedFolders = {};
+  bool _autoExpandedOnce = false;
 
   final MacosFolderManager _folderManager = MacosFolderManager.instance;
   final Map<String, GlobalKey> zoneKeys = {};
@@ -183,6 +184,13 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
     final Set<String> albumSet = rawAlbums.toSet();
     final Map<String, List<String>> childrenMap = {};
     final List<String> topLevelAlbums = [];
+    if (!_autoExpandedOnce && rawAlbums.isNotEmpty) {
+      _autoExpandedOnce = true;
+      for (final album in rawAlbums) {
+        final hasChild = rawAlbums.any((other) => other != album && p.dirname(other) == album);
+        if (hasChild) _expandedFolders.add(album);
+      }
+    }
     for (final album in rawAlbums) {
       final parent = p.dirname(album);
       if (albumSet.contains(parent)) {
@@ -192,7 +200,15 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       }
     }
 
-    return Container(
+    return LayoutBuilder(
+      builder: (context, _) {
+        WidgetsBinding.instance.addPostFrameCallback((__) {
+          final box = context.findRenderObject() as RenderBox?;
+          if (box != null && box.hasSize) {
+            MacosDesktopDragController.instance.sidebarRightEdge = box.localToGlobal(Offset(box.size.width, 0)).dx;
+          }
+        });
+        return Container(
       width: widget.width,
       color: sidebarBg,
       child: Column(
@@ -342,6 +358,8 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
         ],
       ),
     );
+      },
+    );
   }
 
   Widget _buildAlbumTreeNode({
@@ -381,6 +399,12 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
           onTap: () => _navigateToFilters({filter}),
           onSecondaryTapUp: (details) => _showAlbumContextMenu(context, album, details.globalPosition),
         ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Column(
+            children: [
         if (hasChildren && isExpanded)
           ...children.map((child) => _buildAlbumTreeNode(
                 context: context,
@@ -389,6 +413,9 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
                 childrenMap: childrenMap,
                 depth: depth + 1,
               )),
+            ],
+          ),
+        ),
       ],
     );
   }

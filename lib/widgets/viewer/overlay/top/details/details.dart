@@ -135,7 +135,7 @@ class const ViewerDetailOverlayContent({
   required final ValueNotifier<bool> expandedNotifier,
 }) extends StatelessWidget {
   static const double _interRowPadding = 2.0;
-  static const double _subRowMinWidth = 300.0;
+  static const double _subRowMinWidth = 430.0;
   static const padding = EdgeInsets.symmetric(vertical: 4, horizontal: 8);
   static const double iconPadding = 8.0;
   static const double iconSize = 16.0;
@@ -192,7 +192,10 @@ class const ViewerDetailOverlayContent({
     }
     if (twoColumns) {
       rows.add(
-        Row(
+        Wrap(
+          spacing: 20,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             _buildDateSubRow(subRowWidth),
             if (collapsedShooting) _buildShootingSubRow(context, subRowWidth),
@@ -218,8 +221,8 @@ class const ViewerDetailOverlayContent({
     return rows;
   }
 
-  Widget _buildDateSubRow(double subRowWidth) => SizedBox(
-    width: subRowWidth,
+  Widget _buildDateSubRow(double subRowWidth) => ConstrainedBox(
+    constraints: BoxConstraints(maxWidth: subRowWidth),
     child: OverlayDateRow(
       entry: pageEntry,
       multiPageController: multiPageController,

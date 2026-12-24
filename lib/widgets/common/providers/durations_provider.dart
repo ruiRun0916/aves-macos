@@ -13,19 +13,19 @@ class DurationsProvider extends ProxyProvider<Settings, DurationsData> {
            if (!settings.animate) return DurationsData.noAnimation();
            if (Platform.isMacOS) {
              return DurationsData(
-               barContentAnimation: Duration(milliseconds: 140),
-               expansionTileAnimation: Duration(milliseconds: 140),
-               formTransition: Duration(milliseconds: 120),
-               formTextStyleTransition: Duration(milliseconds: 140),
-               textDiffAnimation: Duration(milliseconds: 100),
-               chartTransition: Duration(milliseconds: 180),
-               iconAnimation: Duration(milliseconds: 140),
+               barContentAnimation: const Duration(milliseconds: 260),
+               expansionTileAnimation: const Duration(milliseconds: 240),
+               formTransition: const Duration(milliseconds: 220),
+               formTextStyleTransition: const Duration(milliseconds: 220),
+               textDiffAnimation: const Duration(milliseconds: 180),
+               chartTransition: const Duration(milliseconds: 260),
+               iconAnimation: const Duration(milliseconds: 220),
                staggeredAnimation: Duration.zero,
                staggeredAnimationPageTarget: Duration.zero,
-               quickChooserAnimation: Duration(milliseconds: 80),
-               tvImageFocusAnimation: Duration(milliseconds: 100),
-               viewerRouteTransitionDuration: Duration(milliseconds: 140),
-               viewerHorizontalPageScrollAnimation: Duration(milliseconds: 120),
+               quickChooserAnimation: const Duration(milliseconds: 160),
+               tvImageFocusAnimation: const Duration(milliseconds: 200),
+               viewerRouteTransitionDuration: const Duration(milliseconds: 280),
+               viewerHorizontalPageScrollAnimation: const Duration(milliseconds: 240),
              );
            }
            return DurationsData();

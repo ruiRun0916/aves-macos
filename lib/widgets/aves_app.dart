@@ -778,10 +778,16 @@ class _AvesAppContentDecoratorState extends State<AvesAppContentDecorator> with 
                       final animate = context.select<Settings, bool>((s) => s.initialized ? s.animate : true);
                       return Theme(
                         data: theme.copyWith(
-                          pageTransitionsTheme: animate
-                              ? PageTransitionsTheme(builders: {TargetPlatform.android: pageTransitionsBuilder})
-                              // strip page transitions used by `MaterialPageRoute`
-                              : const DirectPageTransitionsTheme(),
+                          pageTransitionsTheme: Platform.isMacOS
+                              ? const PageTransitionsTheme(
+                                  builders: {
+                                    TargetPlatform.macOS: _MacosPhotosPageTransitionsBuilder(),
+                                    TargetPlatform.android: _MacosPhotosPageTransitionsBuilder(),
+                                  },
+                                )
+                              : (animate
+                                  ? PageTransitionsTheme(builders: {TargetPlatform.android: pageTransitionsBuilder})
+                                  : const DirectPageTransitionsTheme()),
                           splashFactory: animate ? theme.splashFactory : NoSplash.splashFactory,
                         ),
                         child: MediaQueryDataProvider(child: child!),
@@ -991,5 +997,30 @@ class _AvesAppContentDecoratorState extends State<AvesAppContentDecorator> with 
       _tvMediaQueryModifierNotifier.value = null;
       await windowService.requestOrientation(null);
     }
+  }
+}
+
+
+/// Apple Photos macOS-style route transition: soft cross-fade with an almost imperceptible
+/// 0.985 -> 1.0 settle (NO Hero zoom, NO Android predictive-back blowup).
+class _MacosPhotosPageTransitionsBuilder extends PageTransitionsBuilder {
+  const _MacosPhotosPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final curve = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    return FadeTransition(
+      opacity: curve,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.985, end: 1.0).animate(curve),
+        child: child,
+      ),
+    );
   }
 }

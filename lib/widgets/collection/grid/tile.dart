@@ -21,6 +21,7 @@ import 'package:aves/widgets/viewer/action/entry_action_delegate.dart';
 import 'package:aves/widgets/viewer/hero.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -90,7 +91,7 @@ class const InteractiveTile({
           selectable: true,
           highlightable: true,
           isScrollingNotifier: isScrollingNotifier,
-          heroTagger: () => EntryHeroInfo(collection, entry).tag,
+          heroTagger: Platform.isMacOS ? null : () => EntryHeroInfo(collection, entry).tag,
         ),
       ),
     );
@@ -100,21 +101,31 @@ class const InteractiveTile({
       final isSelected = context.select<Selection<AvesEntry>, bool>((s) => s.isSelected({entry}));
       final draggedEntries = (isSelecting && isSelected) ? context.read<Selection<AvesEntry>>().selectedItems.toList() : [entry];
 
-      child = Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (details) {
-          if (details.kind != PointerDeviceKind.mouse || details.buttons != kPrimaryButton) return;
-          if (HardwareKeyboard.instance.isShiftPressed) return;
-          MacosDesktopDragController.instance.armDrag(draggedEntries, details.position);
-        },
+      child = Builder(
+        builder: (tileCtx) {
+          return Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (details) {
+              if (details.kind != PointerDeviceKind.mouse || details.buttons != kPrimaryButton) return;
+              if (HardwareKeyboard.instance.isShiftPressed) return;
+              final box = tileCtx.findRenderObject() as RenderBox?;
+              final originSize = (box != null && box.hasSize) ? box.size : Size.square(thumbnailExtent);
+              MacosDesktopDragController.instance.armDrag(
+                draggedEntries,
+                details.position,
+                originSize: originSize,
+              );
+            },
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onSecondaryTapUp: (details) => _showDesktopContextMenu(context, details.globalPosition),
-            child: child,
-          ),
-        ),
+              child: child,
+              ),
+            ),
+          );
+        },
       );
     }
 
