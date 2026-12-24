@@ -6,7 +6,11 @@ import 'package:media_kit/media_kit.dart';
 
 class MpvAudioControllerFactory extends AvesAudioControllerFactory {
   @override
-  void init() => MediaKit.ensureInitialized();
+  void init() {
+    try {
+      MediaKit.ensureInitialized();
+    } catch (_) {}
+  }
 
   @override
   AvesAudioController buildController(AvesEntryBase entry) => MpvAudioController(entry);
@@ -14,7 +18,11 @@ class MpvAudioControllerFactory extends AvesAudioControllerFactory {
 
 class MpvVideoControllerFactory extends AvesVideoControllerFactory {
   @override
-  void init() => MediaKit.ensureInitialized();
+  void init() {
+    try {
+      MediaKit.ensureInitialized();
+    } catch (_) {}
+  }
 
   @override
   AvesVideoController buildController(

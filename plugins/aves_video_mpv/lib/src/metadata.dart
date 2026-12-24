@@ -14,7 +14,11 @@ class MpvVideoMetadataFetcher extends AvesVideoMetadataFetcher {
   static const mpvTypeSub = 'sub';
 
   @override
-  void init() => MediaKit.ensureInitialized();
+  void init() {
+    try {
+      MediaKit.ensureInitialized();
+    } catch (_) {}
+  }
 
   @override
   Future<Map<String, Object?>> getMetadata({required String uri, required String mimeType}) async {

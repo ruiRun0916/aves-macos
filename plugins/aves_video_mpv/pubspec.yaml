@@ -20,6 +20,7 @@ dependencies:
   material_ui:
   media_kit:
   media_kit_libs_android_video:
+  media_kit_libs_macos_video:
   media_kit_video:
   path:
 

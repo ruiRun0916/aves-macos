@@ -11,7 +11,11 @@ import 'package:media_kit/media_kit.dart';
 
 class MpvVideoThumbnailFetcher extends AvesVideoThumbnailFetcher {
   @override
-  void init() => MediaKit.ensureInitialized();
+  void init() {
+    try {
+      MediaKit.ensureInitialized();
+    } catch (_) {}
+  }
 
   double? _devicePixelRatio;
 
