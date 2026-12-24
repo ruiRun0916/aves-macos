@@ -28,15 +28,16 @@ import 'package:aves/widgets/common/basic/scaffold.dart';
 import 'package:aves/widgets/common/behaviour/pop/double_back.dart';
 import 'package:aves/widgets/common/behaviour/pop/scope.dart';
 import 'package:aves/widgets/common/behaviour/pop/tv_navigation.dart';
+import 'package:aves/widgets/common/behaviour/routes.dart';
 import 'package:aves/widgets/common/extensions/build_context.dart';
 import 'package:aves/widgets/common/identity/aves_fab.dart';
 import 'package:aves/widgets/common/providers/query_provider.dart';
 import 'package:aves/widgets/common/providers/selection_provider.dart';
-import 'package:aves/widgets/common/thumbnail/notifications.dart';
 import 'package:aves/widgets/navigation/drawer/app_drawer.dart';
 import 'package:aves/widgets/navigation/nav_bar.dart';
 import 'package:aves/widgets/navigation/nav_item_state.dart';
 import 'package:aves/widgets/navigation/tv_rail.dart';
+import 'package:aves/widgets/viewer/entry_viewer_page.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart';
@@ -116,6 +117,7 @@ class _CollectionPageState extends State<CollectionPage> {
     if (Platform.isMacOS) {
       MacosFolderManager.instance.addListener(_onMacosFoldersChanged);
       MacosFolderManager.instance.init();
+      HardwareKeyboard.instance.addHandler(_onGridHardwareKeyEvent);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<PageRoutingInfo>().setCurrentCollection(_collection);
@@ -131,12 +133,82 @@ class _CollectionPageState extends State<CollectionPage> {
   void dispose() {
     if (Platform.isMacOS) {
       MacosFolderManager.instance.removeListener(_onMacosFoldersChanged);
+      HardwareKeyboard.instance.removeHandler(_onGridHardwareKeyEvent);
     }
     _subscriptions
       ..forEach((sub) => sub.cancel())
       ..clear();
     _collection.dispose();
     super.dispose();
+  }
+
+  bool _isTypingInTextField() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    return focusContext.widget is EditableText || focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _onGridHardwareKeyEvent(KeyEvent event) {
+    if (!mounted) return false;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+    if (_isTypingInTextField()) return false;
+
+    final key = event.logicalKey;
+    final meta = HardwareKeyboard.instance.isMetaPressed;
+
+    if (meta && key == LogicalKeyboardKey.keyO) {
+      () async {
+        if (await MacosFolderManager.instance.chooseSingleFolder()) {
+          await _reloadForMacosFolders();
+        }
+      }();
+      return true;
+    }
+    if (meta && key == LogicalKeyboardKey.keyR) {
+      widget.source.init(scope: CollectionSource.fullScope);
+      return true;
+    }
+    if (meta && (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.numpadAdd)) {
+      _adjustDesktopTileExtent(24);
+      return true;
+    }
+    if (meta && (key == LogicalKeyboardKey.minus || key == LogicalKeyboardKey.numpadSubtract)) {
+      _adjustDesktopTileExtent(-24);
+      return true;
+    }
+    if (meta) return false;
+
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _stepDesktopSelection(context, 1);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _stepDesktopSelection(context, -1);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _stepDesktopSelection(context, 5);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _stepDesktopSelection(context, -5);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space) {
+      _openDesktopSelection(context);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      try {
+        final selection = context.read<Selection<AvesEntry>>();
+        if (selection.isSelecting) {
+          selection.browse();
+          return true;
+        }
+      } catch (_) {}
+    }
+    return false;
   }
 
   @override
@@ -312,7 +384,18 @@ class _CollectionPageState extends State<CollectionPage> {
     final entries = _collection.sortedEntries;
     if (entries.isEmpty) return;
     final idx = (_desktopFocusIndex >= 0 && _desktopFocusIndex < entries.length) ? _desktopFocusIndex : 0;
-    OpenViewerNotification(entries[idx]).dispatch(context);
+    final entry = entries[idx];
+    final viewerCollection = _collection.copyWith(listenToSource: false);
+    Navigator.maybeOf(context)?.push(
+      TransparentMaterialPageRoute(
+        settings: const RouteSettings(name: EntryViewerPage.routeName),
+        transitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (context, _, _) => EntryViewerPage(
+          collection: viewerCollection,
+          initialEntry: entry,
+        ),
+      ),
+    );
   }
 
   void _adjustDesktopTileExtent(double delta) {

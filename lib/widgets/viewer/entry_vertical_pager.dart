@@ -82,6 +82,10 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
     super.initState();
     _registerWidget(widget);
 
+    if (Platform.isMacOS) {
+      HardwareKeyboard.instance.addHandler(_onHardwareKeyEvent);
+    }
+
     if (settings.maxBrightness == MaxBrightness.viewerOnly) {
       _systemBrightness = AvesApp.screenBrightness?.system;
     }
@@ -96,6 +100,9 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
 
   @override
   void dispose() {
+    if (Platform.isMacOS) {
+      HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
+    }
     _unregisterWidget(widget);
     _stopScrollMonitoringTimer();
     _backgroundOpacityNotifier.dispose();
@@ -103,6 +110,61 @@ class _ViewerVerticalPageViewState extends State<ViewerVerticalPageView> {
     _infoPageInViewNotifier.dispose();
     _isImageFocusedNotifier.dispose();
     super.dispose();
+  }
+
+  bool _isTypingInTextField() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    return focusContext.widget is EditableText || focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _onHardwareKeyEvent(KeyEvent event) {
+    if (!mounted) return false;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+    if (_isTypingInTextField()) return false;
+
+    final key = event.logicalKey;
+    final meta = HardwareKeyboard.instance.isMetaPressed;
+
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _goToHorizontalPage(-1, animate: true);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _goToHorizontalPage(1, animate: true);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      Navigator.maybeOf(context)?.pop();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyI) {
+      ShowInfoPageNotification().dispatch(context);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyF && !meta) {
+      _onEntryActionIntent(EntryAction.toggleFavourite);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyR && !meta) {
+      _onEntryActionIntent(EntryAction.rotateCW);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.delete || (meta && key == LogicalKeyboardKey.backspace)) {
+      _onEntryActionIntent(EntryAction.delete);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.space) {
+      final _entry = entry;
+      if (_entry != null && _entry.isVideo) {
+        _onPlayPauseIntent(const PlayPauseIntent.toggle());
+      } else {
+        Navigator.maybeOf(context)?.pop();
+      }
+      return true;
+    }
+    return false;
   }
 
   void _registerWidget(ViewerVerticalPageView widget) {
