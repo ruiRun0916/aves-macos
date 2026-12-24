@@ -1,20 +1,122 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:aves/model/entry/entry.dart';
-import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
-/// Global pointer-level drag controller for macOS.
-///
-/// Flutter's gesture arena is bypassed on purpose: `CustomScrollView` and
-/// `AGestureDetector` otherwise claim mouse drags before `Draggable` can win.
-/// Here a raw global pointer route watches for >4px mouse movement; once
-/// detected, an opaque transparent overlay captures all pointer events so the
-/// scroll view cannot scroll, and hit-tests the sidebar drop zones directly.
+class _DropTargetRegistration {
+  final GlobalKey key;
+  final Future<void> Function(List<AvesEntry> entries, bool copy) onDrop;
+
+  _DropTargetRegistration({required this.key, required this.onDrop});
+}
+
+/// A photos-style lifted image card that follows the pointer live.
+class _MacosLiftedPhotoCard extends StatelessWidget {
+  final List<AvesEntry> entries;
+  final ValueListenable<Offset>? positionListenable;
+
+  const _MacosLiftedPhotoCard({
+    required this.entries,
+    this.positionListenable,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+
+    final child = Material(
+      color: Colors.transparent,
+      child: SizedBox(
+        width: 220,
+        height: 220,
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            Transform.scale(
+              scale: 1.06,
+              child: Container(
+                width: 180,
+                height: 180,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.28),
+                      blurRadius: 32,
+                      spreadRadius: -2,
+                      offset: const Offset(0, 14),
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.14),
+                      blurRadius: 8,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.file(
+                    File(entries.first.path ?? ''),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      color: isDark ? const Color(0xFF2C2C30) : const Color(0xFFE8E8ED),
+                      child: Icon(Icons.image_rounded, size: 40, color: Colors.grey),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (entries.length > 1)
+              Positioned(
+                top: 14,
+                right: 14,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        blurRadius: 6,
+                      ),
+                    ],
+                  ),
+                  child: Text(
+                    '${entries.length} 张',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    // SizedBox 220x220, Transform.translate centers it on the pointer without double-offset.
+    return IgnorePointer(
+      child: Transform.translate(
+        offset: const Offset(-110, -110),
+        child: child,
+      ),
+    );
+  }
+}
+
 class MacosDesktopDragController {
   static final MacosDesktopDragController instance = MacosDesktopDragController._();
 
@@ -24,12 +126,12 @@ class MacosDesktopDragController {
   List<AvesEntry> get draggedEntries => List.unmodifiable(_draggedEntries);
   bool get isDragging => _triggered;
 
+  final ValueNotifier<Offset> _positionNotifier = ValueNotifier<Offset>(Offset.zero);
   OverlayEntry? _overlayEntry;
   OverlayEntry? _feedbackEntry;
-  String? _hoveredDropCode;
-  final Map<String, Rect> _dropRects = {};
-  final Map<String, State<StatefulWidget>> _dropZones = {};
-  final Map<String, Future<void> Function(List<AvesEntry>, bool)> _dropHandlers = {};
+  final Map<String, _DropTargetRegistration> _targets = {};
+  String? _hoveredCode;
+  VoidCallback? _onHoverChanged;
 
   void Function(PointerEvent event)? _pointerListener;
   int? _activePointer;
@@ -38,29 +140,27 @@ class MacosDesktopDragController {
   bool _altPressed = false;
   VoidCallback? _onMoveCompleted;
 
+
+
   void setOnMoveCompleted(VoidCallback callback) => _onMoveCompleted = callback;
 
-  void registerDropZone({
+  void registerDropTarget({
     required String code,
-    required State<StatefulWidget> state,
-    required Rect rect,
-    required Future<void> Function(List<AvesEntry>, bool) handler,
+    required GlobalKey key,
+    required Future<void> Function(List<AvesEntry>, bool) onDrop,
   }) {
-    _dropZones[code] = state;
-    _dropRects[code] = rect;
-    _dropHandlers[code] = handler;
+    _targets[code] = _DropTargetRegistration(key: key, onDrop: onDrop);
   }
 
-  void unregisterDropZone(String code) {
-    _dropZones.remove(code);
-    _dropRects.remove(code);
-    _dropHandlers.remove(code);
+  void unregisterDropTarget(String code) {
+    _targets.remove(code);
   }
 
-  bool isHovered(String code) => _hoveredDropCode == code && _triggered;
+  bool isHovered(String code) => _hoveredCode == code && _triggered;
   bool get isCopyMode => _altPressed;
 
-  /// Called on PointerDownEvent of a tile. Arms a potential drag.
+  void setOnHoverChanged(VoidCallback cb) => _onHoverChanged = cb;
+
   void armDrag(List<AvesEntry> entries, Offset pointerDownPosition) {
     if (entries.isEmpty) return;
     _cancelPending();
@@ -84,6 +184,7 @@ class MacosDesktopDragController {
     _pendingAttached = true;
     _pointerListener = (PointerEvent event) {
       if (event is! PointerMoveEvent && event is! PointerUpEvent && event is! PointerCancelEvent) return;
+      if (_triggered && event is PointerMoveEvent) { }
 
       if (!_triggered) {
         final pending = _pendingEntries;
@@ -95,7 +196,8 @@ class MacosDesktopDragController {
         if (event is PointerMoveEvent) {
           if (_activePointer == null) _activePointer = event.pointer;
           if (event.pointer != _activePointer) return;
-          if ((event.position - start).distance >= 4.0) {
+          final dist = (event.position - start).distance;
+          if (dist >= 5.0) {
             _beginDrag(pending, event.position);
           }
         } else if (event is PointerUpEvent || event is PointerCancelEvent) {
@@ -136,31 +238,29 @@ class MacosDesktopDragController {
     _triggered = true;
     _pendingEntries = null;
     _startPosition = null;
-    _hoveredDropCode = null;
+    _hoveredCode = null;
+    _positionNotifier.value = position;
 
-    final overlay = Navigator.of(WidgetsBinding.instance.rootElement!, rootNavigator: true).overlay;
+    // Use HardwareKeyboard / global pointer route for move + up, and insert ONLY
+    // a non-blocking transparent feedback overlay so mouse coordinates stay untouched.
+    final overlay = _getOverlay();
     if (overlay == null) {
       _cleanupOverlay();
       return;
     }
 
-    // Opaque full-screen overlay absorbs pointer events so the grid cannot scroll.
-    _overlayEntry = OverlayEntry(
-      builder: (ctx) => Listener(
-        behavior: HitTestBehavior.opaque,
-        child: const ColoredBox(color: Color(0x00000000)),
-      ),
-    );
-    overlay.insert(_overlayEntry!);
-
+    _overlayEntry = null;
     _feedbackEntry = OverlayEntry(
       builder: (ctx) {
-        return Positioned(
-          left: position.dx - 37,
-          top: position.dy - 37,
-          child: IgnorePointer(
-            child: MacosDragFeedback(entries: _draggedEntries),
-          ),
+        return ValueListenableBuilder<Offset>(
+          valueListenable: _positionNotifier,
+          builder: (_, pos, __) {
+            return Positioned(
+              left: pos.dx,
+              top: pos.dy,
+              child: _MacosLiftedPhotoCard(entries: _draggedEntries),
+            );
+          },
         );
       },
     );
@@ -168,27 +268,51 @@ class MacosDesktopDragController {
     _updateDrag(position);
   }
 
+  OverlayState? _getOverlay() {
+    final rootContext = WidgetsBinding.instance.rootElement;
+    if (rootContext == null) return null;
+    final navigator = Navigator.maybeOf(rootContext, rootNavigator: true);
+    if (navigator?.overlay != null) return navigator!.overlay!;
+    final states = rootContext.visitChildElements;
+    return _findFirstOverlay(rootContext);
+  }
+
+  OverlayState? _findFirstOverlay(Element element) {
+    OverlayState? result;
+    element.visitChildElements((child) {
+      if (result != null) return;
+      if (child is StatefulElement && child.state is OverlayState) {
+        result = (child.state as OverlayState);
+        return;
+      }
+      final found = _findFirstOverlay(child);
+      if (found != null) result = found;
+    });
+    return result;
+  }
+
   void _updateDrag(Offset position) {
-    _feedbackEntry?.markNeedsBuild();
+    _positionNotifier.value = position;
+    _altPressed = HardwareKeyboard.instance.isAltPressed;
+
+    // Live hit-test against RenderBoxes of registered drop target keys.
     String? hovered;
-    for (final entry in _dropRects.entries) {
-      if (entry.value.contains(position)) {
+    for (final entry in _targets.entries) {
+      final ctx = entry.value.key.currentContext;
+      if (ctx == null || !ctx.mounted) continue;
+      final renderObject = ctx.findRenderObject();
+      if (renderObject is! RenderBox || !renderObject.hasSize) continue;
+      final topLeft = renderObject.localToGlobal(Offset.zero);
+      final rect = topLeft & renderObject.size;
+      if (rect.contains(position)) {
         hovered = entry.key;
         break;
       }
     }
-    if (hovered != _hoveredDropCode) {
-      final old = _hoveredDropCode;
-      _hoveredDropCode = hovered;
-      if (old != null) _notifyDropZone(old);
-      if (hovered != null) _notifyDropZone(hovered);
-    }
-  }
 
-  void _notifyDropZone(String code) {
-    final state = _dropZones[code];
-    if (state != null && state.mounted) {
-      state.setState(() {});
+    if (hovered != _hoveredCode) {
+      _hoveredCode = hovered;
+      _onHoverChanged?.call();
     }
   }
 
@@ -197,28 +321,29 @@ class MacosDesktopDragController {
     _feedbackEntry = null;
     _overlayEntry?.remove();
     _overlayEntry = null;
-    final hovered = _hoveredDropCode;
-    _hoveredDropCode = null;
-    if (hovered != null) _notifyDropZone(hovered);
-    _dropRects.clear();
+    final old = _hoveredCode;
+    _hoveredCode = null;
     _draggedEntries.clear();
     _triggered = false;
     _activePointer = null;
     _cancelPending();
+    if (old != null) _onHoverChanged?.call();
   }
 
   void _abortDrag() => _cleanupOverlay();
 
   void _finishDrag(Offset position) {
-    final target = _hoveredDropCode;
+    final target = _hoveredCode;
     final dropped = List<AvesEntry>.from(_draggedEntries);
     final copy = _altPressed;
     final onCompleted = _onMoveCompleted;
     _cleanupOverlay();
     if (target == null || dropped.isEmpty) return;
-    final handler = _dropHandlers[target];
-    if (handler == null) return;
-    final future = handler(dropped, copy);
-    future.then((_) => onCompleted?.call());
+    final reg = _targets[target];
+    if (reg == null) return;
+    // Re-fetch handler in case unregistered during rebuild; handler is pure.
+    reg.onDrop(dropped, copy).then((_) {
+      onCompleted?.call();
+    });
   }
 }

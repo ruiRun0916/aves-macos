@@ -14,7 +14,7 @@ class MainFlutterWindow: NSWindow {
     self.styleMask.insert(.fullSizeContentView)
     self.titlebarAppearsTransparent = true
     self.titleVisibility = .hidden
-    self.isMovableByWindowBackground = true
+    self.isMovableByWindowBackground = false
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 

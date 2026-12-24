@@ -48,7 +48,7 @@ class DesktopSidebar extends StatefulWidget {
 
 class _DesktopSidebarState extends State<DesktopSidebar> {
   final MacosFolderManager _folderManager = MacosFolderManager.instance;
-  final List<_DropZoneState> _dropZones = [];
+  final Map<String, GlobalKey> zoneKeys = {};
 
   @override
   void initState() {
@@ -56,68 +56,30 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
     _folderManager.addListener(_onChanged);
     _folderManager.init();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _registerDropZones();
       MacosDesktopDragController.instance.setOnMoveCompleted(_onExternalMoveCompleted);
+      MacosDesktopDragController.instance.setOnHoverChanged(_onDropHoverChanged);
     });
   }
 
   @override
   void dispose() {
     _folderManager.removeListener(_onChanged);
-    for (final zone in _dropZones) {
-      MacosDesktopDragController.instance.unregisterDropZone(zone.code);
-    }
-    _dropZones.clear();
+    MacosDesktopDragController.instance.setOnHoverChanged(() {});
     super.dispose();
+  }
+
+  void _onDropHoverChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onChanged() {
     if (mounted) setState(() {});
-    WidgetsBinding.instance.addPostFrameCallback((_) => _registerDropZones());
   }
 
   void _onExternalMoveCompleted() {
     if (!mounted) return;
     setState(() {});
   }
-
-  /// Registers the current screen rectangles of every drop target (albums,
-  /// favourites, trash) with the pointer-level drag controller so drops work
-  /// even when Flutter's gesture arena is bypassed.
-  void _registerDropZones() {
-    if (!mounted) return;
-    final controller = MacosDesktopDragController.instance;
-    for (final zone in _dropZones) {
-      controller.unregisterDropZone(zone.code);
-    }
-    _dropZones.clear();
-
-    final source = context.read<CollectionSource>();
-    void add(String code, Future<void> Function(List<AvesEntry>, bool) handler) {
-      final ctx = zoneKeys[code]?.currentContext;
-      if (ctx == null) return;
-      final box = ctx.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize) return;
-      final rect = Rect.fromPoints(box.localToGlobal(Offset.zero), box.localToGlobal(box.size.bottomRight(Offset.zero)));
-      controller.registerDropZone(
-        code: code,
-        state: this,
-        rect: rect,
-        handler: handler,
-      );
-      _dropZones.add(_DropZoneState(code: code, rect: rect));
-    }
-
-    add('favourites', (entries, _) => _handleDropToFavourites(entries));
-    if (settings.enableBin) {
-      add('trash', (entries, _) => _handleDropToTrash(entries));
-    }
-    for (final album in source.rawAlbums) {
-      add('album:$album', (entries, copy) => _handleDropToAlbum(album, entries, copy: copy));
-    }
-  }
-
-  final Map<String, GlobalKey> zoneKeys = {};
 
   void _navigateToFilters(Set<CollectionFilter> filters) {
     final source = context.read<CollectionSource>();
@@ -506,7 +468,6 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
         context.read<CollectionSource>().createStoredAlbum(newPath);
       }
       setState(() {});
-      WidgetsBinding.instance.addPostFrameCallback((_) => _registerDropZones());
     } catch (_) {}
   }
 
@@ -582,12 +543,6 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       ),
     );
   }
-}
-
-class _DropZoneState {
-  final String code;
-  final Rect rect;
-  const _DropZoneState({required this.code, required this.rect});
 }
 
 class _SidebarFolderRow extends StatefulWidget {
@@ -689,6 +644,56 @@ class _SidebarNavItem extends StatefulWidget {
 
 class _SidebarNavItemState extends State<_SidebarNavItem> {
   bool _hovered = false;
+
+  Future<void> _onDrop(List<AvesEntry> entries, bool copy) async {
+    final key = widget.dropKey ?? '';
+    final st = context.findAncestorStateOfType<_DesktopSidebarState>();
+    if (st == null) return;
+    if (key == 'favourites') {
+      await st._handleDropToFavourites(entries);
+    } else if (key == 'trash') {
+      await st._handleDropToTrash(entries);
+    } else if (key.startsWith('album:')) {
+      final albumPath = key.substring('album:'.length);
+      await st._handleDropToAlbum(albumPath, entries, copy: copy);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _registerTarget();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SidebarNavItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dropKey != widget.dropKey) {
+      if (oldWidget.dropKey != null) {
+        MacosDesktopDragController.instance.unregisterDropTarget(oldWidget.dropKey!);
+      }
+      _registerTarget();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.dropKey != null) {
+      MacosDesktopDragController.instance.unregisterDropTarget(widget.dropKey!);
+    }
+    super.dispose();
+  }
+
+  void _registerTarget() {
+    final key = widget.dropKey;
+    if (key == null) return;
+    final gk = widget.zoneKeys!.putIfAbsent(key, () => GlobalKey());
+    MacosDesktopDragController.instance.registerDropTarget(
+      code: key,
+      key: gk,
+      onDrop: _onDrop,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
