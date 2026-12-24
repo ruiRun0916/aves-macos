@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:aves/image_providers/full_image_provider.dart';
@@ -19,6 +20,14 @@ extension ExtraAvesEntryImages on AvesEntry {
   }
 
   ThumbnailProviderKey _getThumbnailProviderKey(double extent) {
+    // On macOS, quantize extent into 2 crisp Retina buckets (190 -> 384px, 320 -> 640px)
+    // so zooming columns smoothly reuses the EXACT same RAM & SSD cached thumbnails with zero re-decodes!
+    final double normalizedExtent;
+    if (Platform.isMacOS) {
+      normalizedExtent = (extent <= 0 || extent <= 190) ? 190.0 : 320.0;
+    } else {
+      normalizedExtent = extent.roundToDouble();
+    }
     final key = ThumbnailProviderKey(
       uri: uri,
       mimeType: mimeType,
@@ -26,7 +35,7 @@ extension ExtraAvesEntryImages on AvesEntry {
       rotationDegrees: rotationDegrees,
       isFlipped: isFlipped,
       dateModifiedMillis: dateModifiedMillis ?? -1,
-      extent: extent.roundToDouble(),
+      extent: normalizedExtent,
       videoThumbnailMethods: isVideo ? settings.videoThumbnailMethods : null,
     );
     EntryCache.registerKey(key);

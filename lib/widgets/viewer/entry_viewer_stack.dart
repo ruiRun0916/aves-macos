@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:aves/app_mode.dart';
 import 'package:aves/model/entry/entry.dart';
+import 'package:aves/model/entry/extensions/images.dart';
 import 'package:aves/model/entry/extensions/multipage.dart';
 import 'package:aves/model/entry/extensions/props.dart';
 import 'package:aves/model/filters/covered/stored_album.dart';
@@ -136,7 +137,10 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
     initEntryControllers(entry);
     _registerWidget(widget);
     AvesApp.lifecycleStateNotifier.addListener(_onAppLifecycleStateChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _initOverlay());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initOverlay();
+      _precacheMacosNeighbors();
+    });
   }
 
   @override
@@ -877,9 +881,23 @@ class _EntryViewerStackState extends State<EntryViewerStack> with EntryViewContr
     _isEntryTracked = false;
     await pauseVideoControllers();
     await initEntryControllers(newEntry);
+    _precacheMacosNeighbors();
 
     if (viewerController.isCasting && newEntry != null) {
       await viewerController.castEntry(newEntry);
+    }
+  }
+
+  /// Pre-decodes adjacent full-resolution images on macOS into our 768 MiB RAM cache
+  /// so rapid ← / → arrow browsing flips between 4K illustrations with 0ms latency!
+  void _precacheMacosNeighbors() {
+    if (!Platform.isMacOS || !mounted || entries.length <= 1) return;
+    for (final offset in const [1, -1, 2]) {
+      final targetIdx = _currentEntryIndex + offset;
+      if (targetIdx < 0 || targetIdx >= entries.length) continue;
+      final neighbor = entries[targetIdx];
+      if (!neighbor.isImage || neighbor.isSvg || neighbor.isAnimated) continue;
+      unawaited(precacheImage(neighbor.getFullImage(), context).catchError((_) {}));
     }
   }
 

@@ -49,6 +49,7 @@ import 'package:aves/widgets/common/thumbnail/decorated.dart';
 import 'package:aves/widgets/common/thumbnail/image.dart';
 import 'package:aves/widgets/common/thumbnail/notifications.dart';
 import 'package:aves/widgets/common/tile_extent_controller.dart';
+import 'package:aves/widgets/desktop/macos_zoom_morph.dart';
 import 'package:aves/widgets/viewer/entry_viewer_page.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:collection/collection.dart';
@@ -63,6 +64,7 @@ class const CollectionGrid({
   required final String settingsRouteKey,
   final ValueChanged<TileExtentController>? onExtentControllerReady,
   final ValueChanged<int>? onColumnCountChanged,
+  final MacosGridTransitionController? transitionController,
 }) extends StatefulWidget {
   static const double extentMin = 46;
   static const double extentMax = 300;
@@ -137,6 +139,9 @@ class _CollectionGridState extends State<CollectionGrid> {
     }
 
     if (_tileExtentController != null) {
+      if (Platform.isMacOS && widget.transitionController != null) {
+        _tileExtentController!.onBeforeExtentZoom = widget.transitionController!.triggerZoomMorph;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _tileExtentController != null) {
           widget.onExtentControllerReady?.call(_tileExtentController!);
@@ -208,7 +213,10 @@ class _CollectionGridContentState extends State<_CollectionGridContent> {
                       valueListenable: source.stateNotifier,
                       builder: (context, sourceState, child) {
                         late final Duration tileAnimationDelay;
-                        if (sourceState == SourceState.ready) {
+                        if (Platform.isMacOS) {
+                          // Skip staggered mobile Timer floods on macOS; GPU fade-in & zoom morph handle transitions at 120fps
+                          tileAnimationDelay = Duration.zero;
+                        } else if (sourceState == SourceState.ready) {
                           // do not listen for animation delay change
                           final target = context.read<DurationsData>().staggeredAnimationPageTarget;
                           tileAnimationDelay = context.read<TileExtentController>().getTileAnimationDelay(target);
@@ -639,7 +647,11 @@ class _CollectionScrollViewState extends State<_CollectionScrollView> with Widge
               gestureSettings: MediaQuery.gestureSettingsOf(context),
               parent: const AlwaysScrollableScrollPhysics(),
             ),
-      scrollCacheExtent: ScrollCacheExtent.pixels(context.select<TileExtentController, double>((controller) => controller.effectiveExtentMax)),
+      scrollCacheExtent: ScrollCacheExtent.pixels(
+        Platform.isMacOS
+            ? 1400.0
+            : context.select<TileExtentController, double>((controller) => controller.effectiveExtentMax),
+      ),
       slivers: [
         appBar,
         collection.isEmpty

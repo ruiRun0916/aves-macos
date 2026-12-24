@@ -14,6 +14,7 @@ import 'package:aves/model/source/collection_lens.dart';
 import 'package:aves/model/source/collection_source.dart';
 import 'package:aves/services/common/services.dart';
 import 'package:aves/services/macos/macos_folder_manager.dart';
+import 'package:aves/services/macos/macos_media_fetch_service.dart';
 import 'package:aves/theme/durations.dart';
 import 'package:aves/view/view.dart';
 import 'package:aves/widgets/collection/collection_grid.dart';
@@ -37,6 +38,7 @@ import 'package:aves/widgets/desktop/desktop_sidebar.dart';
 import 'package:aves/widgets/desktop/desktop_top_bar.dart';
 import 'package:aves/widgets/desktop/macos_drag_controller.dart';
 import 'package:aves/widgets/desktop/macos_ui.dart';
+import 'package:aves/widgets/desktop/macos_zoom_morph.dart';
 import 'package:aves/widgets/navigation/drawer/app_drawer.dart';
 import 'package:aves/widgets/navigation/nav_bar.dart';
 import 'package:aves/widgets/navigation/nav_item_state.dart';
@@ -138,7 +140,9 @@ class _CollectionPageState extends State<CollectionPage> {
   // Live grid context references for accurate keyboard nav & animated zoom
   BuildContext? _desktopSelectionContext;
   TileExtentController? _desktopExtentController;
+  final MacosGridTransitionController _gridTransitionController = MacosGridTransitionController();
   int _desktopColumnCount = 5;
+  int _lastWarmedEntryCount = 0;
   final FocusNode _searchFocusNode = FocusNode(debugLabel: 'desktop-toolbar-search');
   final TextEditingController _searchController = TextEditingController();
 
@@ -168,6 +172,8 @@ class _CollectionPageState extends State<CollectionPage> {
       MacosFolderManager.instance.init();
       HardwareKeyboard.instance.addHandler(_onGridHardwareKeyEvent);
       _loadSidebarWidth();
+      widget.source.stateNotifier.addListener(_maybeWarmMacosThumbCache);
+      _maybeWarmMacosThumbCache();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<PageRoutingInfo>().setCurrentCollection(_collection);
@@ -230,6 +236,21 @@ class _CollectionPageState extends State<CollectionPage> {
     _saveSidebarCollapsed();
   }
 
+  void _maybeWarmMacosThumbCache() {
+    if (!Platform.isMacOS) return;
+    final entries = widget.source.visibleEntries;
+    if (entries.isEmpty) return;
+    // Wait until full library finishes loading (or more entries arrive) so ALL 1,234+ items warm on SSD!
+    final ready = widget.source.stateNotifier.value == SourceState.ready;
+    if (!ready && entries.length <= _lastWarmedEntryCount) return;
+    if (entries.length <= _lastWarmedEntryCount) return;
+    _lastWarmedEntryCount = entries.length;
+    Timer(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
+      MacosMediaFetchService.warmDiskCache(widget.source.visibleEntries, maxPixelSize: 384);
+    });
+  }
+
   void navigateToFilters(
     Set<CollectionFilter> filters, {
     bool recordHistory = true,
@@ -238,6 +259,10 @@ class _CollectionPageState extends State<CollectionPage> {
     final normalized = Set<CollectionFilter>.from(filters);
     final current = _navHistory[_navHistoryIndex];
     final same = current.length == normalized.length && current.containsAll(normalized);
+
+    if (!same) {
+      _gridTransitionController.triggerViewSwitch();
+    }
 
     if (recordHistory && !same) {
       if (_navHistoryIndex < _navHistory.length - 1) {
@@ -313,6 +338,7 @@ class _CollectionPageState extends State<CollectionPage> {
       if (identical(_activeDesktopState, this)) {
         _activeDesktopState = null;
       }
+      widget.source.stateNotifier.removeListener(_maybeWarmMacosThumbCache);
       MacosFolderManager.instance.removeListener(_onMacosFoldersChanged);
       HardwareKeyboard.instance.removeHandler(_onGridHardwareKeyEvent);
     }
@@ -391,11 +417,19 @@ class _CollectionPageState extends State<CollectionPage> {
         showMacosToast(context, '正在重新扫描图库…', icon: Icons.refresh_rounded);
         return true;
       }
-      if (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.numpadAdd) {
+      if (key == LogicalKeyboardKey.equal ||
+          key == LogicalKeyboardKey.add ||
+          key == LogicalKeyboardKey.numpadAdd ||
+          event.physicalKey == PhysicalKeyboardKey.equal ||
+          event.physicalKey == PhysicalKeyboardKey.numpadAdd) {
         _zoomInStep();
         return true;
       }
-      if (key == LogicalKeyboardKey.minus || key == LogicalKeyboardKey.numpadSubtract) {
+      if (key == LogicalKeyboardKey.minus ||
+          key == LogicalKeyboardKey.underscore ||
+          key == LogicalKeyboardKey.numpadSubtract ||
+          event.physicalKey == PhysicalKeyboardKey.minus ||
+          event.physicalKey == PhysicalKeyboardKey.numpadSubtract) {
         _zoomOutStep();
         return true;
       }
@@ -648,6 +682,7 @@ class _CollectionPageState extends State<CollectionPage> {
                             },
                             onZoomInStep: _zoomInStep,
                             onZoomOutStep: _zoomOutStep,
+                            onLayoutWillChange: _gridTransitionController.triggerLayoutSwitch,
                             searchFocusNode: _searchFocusNode,
                             searchController: _searchController,
                           ),
@@ -656,7 +691,10 @@ class _CollectionPageState extends State<CollectionPage> {
                                 ? GestureDetector(
                                     behavior: HitTestBehavior.translucent,
                                     onTap: _clearDesktopSelection,
-                                    child: _buildBody(context),
+                                    child: MacosGridTransitionLayer(
+                                      controller: _gridTransitionController,
+                                      child: _buildBody(context),
+                                    ),
                                   )
                                 : _buildChooseFolderPrompt(context),
                           ),
@@ -901,6 +939,7 @@ class _CollectionPageState extends State<CollectionPage> {
                   settingsRouteKey: CollectionPage.routeName,
                   onExtentControllerReady: (c) => _desktopExtentController = c,
                   onColumnCountChanged: (cols) => _desktopColumnCount = cols,
+                  transitionController: Platform.isMacOS ? _gridTransitionController : null,
                 ),
               ),
             ),

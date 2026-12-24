@@ -55,19 +55,24 @@ class _ThumbnailHighlightOverlayState extends State<ThumbnailHighlightOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final highlightInfo = context.watch<HighlightInfo>();
-    _highlightedNotifier.value = highlightInfo.contains(entry);
     if (Platform.isMacOS) {
-      final highlighted = highlightInfo.contains(entry);
-      return Container(
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: highlighted ? Theme.of(context).colorScheme.primary : Colors.transparent,
-            width: 3.5,
+      final highlighted = context.select<HighlightInfo, bool>((h) => h.contains(entry));
+      if (!highlighted) return const SizedBox.shrink();
+      return IgnorePointer(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: Theme.of(context).colorScheme.primary,
+              width: 3.5,
+            ),
           ),
         ),
       );
     }
+    final highlightInfo = context.watch<HighlightInfo>();
+    _highlightedNotifier.value = highlightInfo.contains(entry);
     return Sweeper(
       builder: (context) => Container(
         decoration: BoxDecoration(

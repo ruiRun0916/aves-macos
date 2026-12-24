@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:aves/widgets/common/grid/sections/list_layout.dart';
@@ -29,7 +30,7 @@ class const SectionedListSliver<T>({super.key}) extends StatelessWidget {
         },
         childCount: childCount,
         addAutomaticKeepAlives: false,
-        addRepaintBoundaries: false,
+        addRepaintBoundaries: Platform.isMacOS,
       ),
     );
   }

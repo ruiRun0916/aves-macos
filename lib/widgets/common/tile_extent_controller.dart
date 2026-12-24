@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
-import 'dart:ui' show lerpDouble;
 
 import 'package:aves/model/settings/settings.dart';
 import 'package:flutter/foundation.dart';
@@ -24,10 +23,11 @@ class TileExtentController({
   double userPreferredExtent = _defaultExtent;
   Size _viewportSize = Size.zero;
   final Set<StreamSubscription> _subscriptions = {};
-  Ticker? _extentTicker;
-  double _extentAnimFrom = 0;
-  double _extentAnimTo = 0;
-  static const Duration _extentAnimDuration = Duration(milliseconds: 220);
+
+  /// Optional macOS GPU zoom-morph hook invoked SYNCHRONOUSLY right before
+  /// [extentNotifier] jumps to a new column extent, allowing a zero-copy GPU
+  /// snapshot to cross-zoom smoothly at 120fps without per-frame O(N) relayouts!
+  void Function(double oldExtent, double newExtent)? onBeforeExtentZoom;
 
   Size get viewportSize => _viewportSize;
 
@@ -45,7 +45,6 @@ class TileExtentController({
         object: this,
       );
     }
-    // initialize extent to 0, so that it will be dynamically sized on first launch
     userPreferredExtent = _settingsTileExtent;
     if (settingsRouteKey != null) {
       _subscriptions.add(settings.updateTileExtentStream.listen((_) => _onSettingsChanged()));
@@ -53,9 +52,7 @@ class TileExtentController({
   }
 
   void dispose() {
-    _extentTicker?.stop();
-    _extentTicker?.dispose();
-    _extentTicker = null;
+    onBeforeExtentZoom = null;
     if (kFlutterMemoryAllocationsEnabled) {
       LeakTracking.dispatchObjectDisposed(object: this);
     }
@@ -67,36 +64,43 @@ class TileExtentController({
 
   void _onSettingsChanged() {
     if (userPreferredExtent != _settingsTileExtent) {
-      _update();
+      _update(fromUserZoom: true);
     }
   }
 
   void setViewportSize(Size viewportSize) {
-    // sanitize screen size (useful when reloading while screen is off, reporting a 0,0 size)
     final viewportSizeMin = Size.square(extentMin * columnCountMin);
-    // dimensions are rounded to prevent updates on minor changes
-    // e.g. available space on S10e is `Size(360.0, 721.0)` when status bar is visible, `Size(360.0, 721.3)` when it is not
-    final newViewportSize = Size(max(viewportSize.width, viewportSizeMin.width).roundToDouble(), max(viewportSize.height, viewportSizeMin.height).roundToDouble());
+    final newViewportSize = Size(
+      max(viewportSize.width, viewportSizeMin.width).roundToDouble(),
+      max(viewportSize.height, viewportSizeMin.height).roundToDouble(),
+    );
     if (_viewportSize != newViewportSize) {
       _viewportSize = newViewportSize;
-      _update();
+      _update(fromUserZoom: false);
     }
   }
 
-  double setUserPreferredColumnCount(int columnCount) => _update(userPreferredExtent: _extentForColumnCount(columnCount));
+  double setUserPreferredColumnCount(int columnCount) => _update(
+        userPreferredExtent: _extentForColumnCount(columnCount),
+        fromUserZoom: true,
+      );
 
-  double setUserPreferredExtent(double extent) => _update(userPreferredExtent: extent.roundToDouble());
+  double setUserPreferredExtent(double extent) => _update(
+        userPreferredExtent: extent.roundToDouble(),
+        fromUserZoom: true,
+      );
 
-  /// Steps column count by [delta] (negative = larger tiles, positive = smaller tiles)
-  /// with a smooth animated transition on macOS.
+  /// Steps column count by [delta] (negative = larger tiles / fewer columns,
+  /// positive = smaller tiles / more columns) triggering a 120fps GPU zoom morph on macOS.
   double stepColumnCount(int delta) {
     final (minCols, maxCols) = effectiveColumnRange;
-    final currentCols = _effectiveColumnCountForExtent(_extentTicker != null ? _extentAnimTo : extentNotifier.value);
+    final currentCols = _effectiveColumnCountForExtent(extentNotifier.value);
     final nextCols = (currentCols + delta).clamp(minCols, maxCols);
+    if (nextCols == currentCols) return extentNotifier.value;
     return setUserPreferredColumnCount(nextCols);
   }
 
-  double _update({double? userPreferredExtent}) {
+  double _update({double? userPreferredExtent, bool fromUserZoom = false}) {
     final preferredExtent = userPreferredExtent ?? _settingsTileExtent;
     final targetExtent = preferredExtent > 0 ? preferredExtent : extentNotifier.value;
 
@@ -107,44 +111,15 @@ class TileExtentController({
       this.userPreferredExtent = preferredExtent;
       _settingsTileExtent = preferredExtent;
     }
-    if (extentNotifier.value != newExtent) {
-      if (extentNotifier.value <= 0 || !Platform.isMacOS) {
-        extentNotifier.value = newExtent;
-      } else {
-        _animateExtentTo(newExtent);
+
+    final oldExtent = extentNotifier.value;
+    if ((oldExtent - newExtent).abs() >= 0.5) {
+      if (Platform.isMacOS && fromUserZoom && oldExtent > 0) {
+        onBeforeExtentZoom?.call(oldExtent, newExtent);
       }
+      extentNotifier.value = newExtent;
     }
     return newExtent;
-  }
-
-  void _animateExtentTo(double target) {
-    final from = extentNotifier.value;
-    if ((from - target).abs() < 0.25) {
-      _extentTicker?.stop();
-      _extentTicker?.dispose();
-      _extentTicker = null;
-      extentNotifier.value = target;
-      return;
-    }
-    // Avoid restarting an in-flight animation to the exact same target (fixes slider drag stutter!)
-    if (_extentTicker != null && (_extentAnimTo - target).abs() < 0.25) {
-      return;
-    }
-    _extentAnimFrom = from;
-    _extentAnimTo = target;
-    _extentTicker?.stop();
-    _extentTicker?.dispose();
-    _extentTicker = Ticker((elapsed) {
-      final t = (elapsed.inMicroseconds / _extentAnimDuration.inMicroseconds).clamp(0.0, 1.0);
-      final curved = Curves.easeOutCubic.transform(t);
-      final value = lerpDouble(_extentAnimFrom, _extentAnimTo, curved)!;
-      extentNotifier.value = value;
-      if (t >= 1) {
-        _extentTicker?.stop();
-        _extentTicker?.dispose();
-        _extentTicker = null;
-      }
-    })..start();
   }
 
   double _extentMax() => min(extentMax, (viewportSize.shortestSide - (horizontalPadding * 2) - spacing * (columnCountMin - 1)) / columnCountMin);

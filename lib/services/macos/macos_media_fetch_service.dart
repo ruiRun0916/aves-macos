@@ -16,6 +16,38 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 class MacosMediaFetchService implements MediaFetchService {
+  static const _thumbChannel = MethodChannel('aves/macos_thumbnails');
+
+  /// Quantizes requested DIP extent into 2 crisp Retina buckets (384px / 640px)
+  /// so resizing columns hits the exact same hardware-decoded RAM & SSD cache!
+  static int targetPixelsForExtent(double extentDip) {
+    if (extentDip <= 0 || extentDip <= 190) return 384;
+    return 640;
+  }
+
+  /// Warms the native SSD thumbnail cache in the background across all Apple Silicon cores
+  /// without blocking interactive scrolling.
+  static Future<void> warmDiskCache(Iterable<AvesEntry> entries, {int maxPixelSize = 384}) async {
+    if (!Platform.isMacOS) return;
+    final items = <Map<String, Object>>[];
+    for (final entry in entries) {
+      final path = entry.path ?? macosUriToPath(entry.uri);
+      if (path.isEmpty) continue;
+      items.add({
+        'path': path,
+        'mtime': entry.dateModifiedMillis ?? 0,
+        'isVideo': entry.mimeType.startsWith('video/'),
+      });
+    }
+    if (items.isEmpty) return;
+    try {
+      await _thumbChannel.invokeMethod<void>('prefetchBatch', {
+        'items': items,
+        'maxPixelSize': maxPixelSize,
+      });
+    } catch (_) {}
+  }
+
   @override
   Future<AvesEntry?> getEntry(String uri, String? mimeType, {bool allowUnsized = false}) async {
     final path = macosUriToPath(uri);
@@ -102,22 +134,40 @@ class MacosMediaFetchService implements MediaFetchService {
     Object? taskKey,
     int? priority,
   }) {
-    final extentDip = request.extent;
+    final targetPx = targetPixelsForExtent(request.extent);
     return platformServicePolicy.call(
       () async {
         final path = macosUriToPath(request.uri);
+        final isVideo = request.mimeType.startsWith('video/');
+
+        // Fast path: Apple Silicon native ImageIO / AVFoundation 8-core hardware thumbnailer + SSD cache
+        try {
+          final nativeBytes = await _thumbChannel.invokeMethod<Uint8List>('getThumbnail', {
+            'path': path,
+            'maxPixelSize': targetPx,
+            'mtime': request.dateModifiedMillis,
+            'isVideo': isVideo,
+          });
+          if (nativeBytes != null && nativeBytes.isNotEmpty) {
+            final buffer = await ui.ImmutableBuffer.fromUint8List(nativeBytes);
+            return await (decode != null ? decode(buffer) : ui.instantiateImageCodecFromBuffer(buffer));
+          }
+        } on MissingPluginException {
+          // Headless test environment without native macOS runner — fall through to Dart decode
+        } catch (_) {}
+
+        // Fallback path (SVG/unusual formats/unit tests)
         final file = File(path);
         if (!file.existsSync()) {
           throw UnreportedStateError('thumbnail file not found: $path');
         }
         final bytes = await file.readAsBytes();
-        final targetPx = extentDip > 0 ? (extentDip * 2.0).round().clamp(128, 768) : 320;
         return ui.instantiateImageCodec(
           bytes,
           targetWidth: targetPx,
         );
       },
-      priority: priority ?? (extentDip == 0 ? ServiceCallPriority.getFastThumbnail : ServiceCallPriority.getSizedThumbnail),
+      priority: priority ?? (request.extent == 0 ? ServiceCallPriority.getFastThumbnail : ServiceCallPriority.getSizedThumbnail),
       key: taskKey,
     );
   }
@@ -126,10 +176,16 @@ class MacosMediaFetchService implements MediaFetchService {
   Future<void> clearDecoders() async {}
 
   @override
-  Future<void> clearImageDiskCache() async {}
+  Future<void> clearImageDiskCache() async {
+    try {
+      await _thumbChannel.invokeMethod<void>('clearCache');
+    } catch (_) {}
+  }
 
   @override
-  Future<void> clearImageMemoryCache() async {}
+  Future<void> clearImageMemoryCache() async {
+    PaintingBinding.instance.imageCache.clear();
+  }
 
   @override
   bool cancelRegion(Object taskKey) => platformServicePolicy.pause(taskKey, [ServiceCallPriority.getRegion]);

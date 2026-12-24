@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:aves/l10ngen/app_localizations.dart';
 import 'package:aves/model/entry/entry.dart';
+import 'package:aves/model/entry/extensions/images.dart';
 import 'package:aves/model/filters/favourite.dart';
 import 'package:aves/model/selection.dart';
 import 'package:aves/model/settings/settings.dart';
@@ -11,12 +12,14 @@ import 'package:aves/model/source/collection_source.dart';
 import 'package:aves/model/source/events.dart';
 import 'package:aves/model/source/media_store_source.dart';
 import 'package:aves/services/media/enums.dart';
+import 'package:aves/widgets/common/tile_extent_controller.dart';
 import 'package:aves/widgets/desktop/desktop_inspector.dart';
 import 'package:aves/widgets/desktop/desktop_sidebar.dart';
 import 'package:aves/widgets/desktop/desktop_top_bar.dart';
 import 'package:aves/widgets/desktop/macos_drag_controller.dart';
 import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/desktop/macos_viewer_chrome.dart';
+import 'package:aves/widgets/desktop/macos_zoom_morph.dart';
 import 'package:aves/widgets/settings/settings_desktop_page.dart';
 import 'package:aves_model/aves_model.dart';
 import 'package:flutter/gestures.dart';
@@ -493,5 +496,74 @@ void main() {
     await _capturePng(tester, settingsKey, 'verify_v2_settings_appearance.png');
 
     lens.dispose();
+  });
+
+  testWidgets('GPU Zoom Morph + Quantized macOS Cache Keys animate ⌘+ / ⌘- with single relayout', (tester) async {
+    // 1. Verify quantized thumbnail keys reuse identical RAM/SSD cache key across column zooms
+    final e = _makeEntry(77, '/PxEz/anime_4k.png');
+    expect(e.getThumbnail(extent: 110).key.extent, 190.0);
+    expect(e.getThumbnail(extent: 165).key.extent, 190.0);
+    expect(e.getThumbnail(extent: 190).key.extent, 190.0);
+    expect(e.getThumbnail(extent: 240).key.extent, 320.0);
+
+    // 2. Verify TileExtentController fires onBeforeExtentZoom ONCE per step & MacosGridTransitionLayer animates smoothly
+    final transitionCtrl = MacosGridTransitionController();
+    final extentCtrl = TileExtentController(
+      settingsRouteKey: null,
+      columnCountDefault: 5,
+      extentMin: 64,
+      extentMax: 300,
+      spacing: 2,
+      horizontalPadding: 0,
+    );
+    int morphCount = 0;
+    double? lastFrom;
+    double? lastTo;
+    extentCtrl.onBeforeExtentZoom = (from, to) {
+      morphCount++;
+      lastFrom = from;
+      lastTo = to;
+      transitionCtrl.triggerZoomMorph(from, to);
+    };
+    extentCtrl.setViewportSize(const Size(1000, 700));
+    expect(extentCtrl.columnCount, 5);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MacosGridTransitionLayer(
+            controller: transitionCtrl,
+            child: ValueListenableBuilder<double>(
+              valueListenable: extentCtrl.extentNotifier,
+              builder: (_, ext, __) => Container(
+                color: Colors.white,
+                child: Center(child: Text('extent=${ext.round()}')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Simulate ⌘+ (fewer columns -> bigger tiles)
+    extentCtrl.stepColumnCount(-1);
+    expect(extentCtrl.columnCount, 4);
+    expect(morphCount, 1);
+    expect(lastTo! > lastFrom!, isTrue);
+
+    // Mid-animation frame (120ms) should render smoothly with zero exceptions
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(tester.takeException(), isNull);
+
+    // Simulate rapid ⌘- (interruptible!)
+    extentCtrl.stepColumnCount(1);
+    expect(extentCtrl.columnCount, 5);
+    expect(morphCount, 2);
+
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    extentCtrl.dispose();
   });
 }

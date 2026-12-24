@@ -47,6 +47,48 @@ class MacosMediaStoreService implements MediaStoreService {
     if (roots.isEmpty) return;
 
     final visited = <String>{};
+    final batch = <(File, String)>[];
+    const batchSize = 32;
+
+    Future<List<AvesEntry>> processBatch(List<(File, String)> items) async {
+      final results = await Future.wait(items.map((item) async {
+        final (file, mimeType) = item;
+        final filePath = file.path;
+        FileStat stat;
+        try {
+          stat = await file.stat();
+        } catch (_) {
+          return null;
+        }
+        if (stat.type != FileSystemEntityType.file) return null;
+
+        final contentId = macosContentIdForPath(filePath);
+        final modifiedMillis = stat.modified.millisecondsSinceEpoch;
+        if (knownEntries[contentId] == modifiedMillis) return null;
+
+        final header = mimeType.startsWith('image/') ? MacosImageHeader.readSync(filePath) : null;
+        final fields = <String, Object?>{
+          EntryFields.uri: Uri.file(filePath).toString(),
+          EntryFields.path: filePath,
+          EntryFields.contentId: contentId,
+          EntryFields.mimeType: mimeType,
+          EntryFields.width: header?.width ?? 0,
+          EntryFields.height: header?.height ?? 0,
+          EntryFields.rotationDegrees: 0,
+          EntryFields.sizeBytes: stat.size,
+          EntryFields.title: p.basenameWithoutExtension(filePath),
+          EntryFields.dateAddedSecs: stat.changed.millisecondsSinceEpoch ~/ 1000,
+          EntryFields.dateModifiedMillis: modifiedMillis,
+          EntryFields.sourceDateTakenMillis: modifiedMillis,
+          EntryFields.durationMillis: null,
+          EntryFields.trashed: 0,
+          EntryFields.origin: EntryOrigins.mediaStoreContent,
+        };
+        AvesEntry.normalizeMimeTypeFields(fields);
+        return AvesEntry.fromMap(fields);
+      }));
+      return results.nonNulls.toList(growable: false);
+    }
 
     for (final rootPath in roots) {
       final rootDir = Directory(rootPath);
@@ -72,38 +114,21 @@ class MacosMediaStoreService implements MediaStoreService {
         final mimeType = macosMimeTypeForPath(filePath);
         if (mimeType == null) continue;
 
-        FileStat stat;
-        try {
-          stat = await entity.stat();
-        } catch (_) {
-          continue;
+        batch.add((entity, mimeType));
+        if (batch.length >= batchSize) {
+          final entries = await processBatch(List.of(batch));
+          batch.clear();
+          for (final entry in entries) {
+            yield entry;
+          }
         }
-        if (stat.type != FileSystemEntityType.file) continue;
+      }
+    }
 
-        final contentId = macosContentIdForPath(filePath);
-        final modifiedMillis = stat.modified.millisecondsSinceEpoch;
-        if (knownEntries[contentId] == modifiedMillis) continue;
-
-        final header = mimeType.startsWith('image/') ? MacosImageHeader.readSync(filePath) : null;
-        final fields = <String, Object?>{
-          EntryFields.uri: Uri.file(filePath).toString(),
-          EntryFields.path: filePath,
-          EntryFields.contentId: contentId,
-          EntryFields.mimeType: mimeType,
-          EntryFields.width: header?.width ?? 0,
-          EntryFields.height: header?.height ?? 0,
-          EntryFields.rotationDegrees: 0,
-          EntryFields.sizeBytes: stat.size,
-          EntryFields.title: p.basenameWithoutExtension(filePath),
-          EntryFields.dateAddedSecs: stat.changed.millisecondsSinceEpoch ~/ 1000,
-          EntryFields.dateModifiedMillis: modifiedMillis,
-          EntryFields.sourceDateTakenMillis: modifiedMillis,
-          EntryFields.durationMillis: null,
-          EntryFields.trashed: 0,
-          EntryFields.origin: EntryOrigins.mediaStoreContent,
-        };
-        AvesEntry.normalizeMimeTypeFields(fields);
-        yield AvesEntry.fromMap(fields);
+    if (batch.isNotEmpty) {
+      final entries = await processBatch(batch);
+      for (final entry in entries) {
+        yield entry;
       }
     }
   }

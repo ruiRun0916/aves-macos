@@ -28,31 +28,43 @@ class const GridItemSelectionOverlay<T>({
 
       final accent = MacosPalette.of(context).accent;
       return IgnorePointer(
-        child: Container(
-          alignment: Alignment.topRight,
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            border: Border.all(color: accent, width: 3),
-            borderRadius: borderRadius,
-          ),
-          child: showCheckBadge
-              ? Container(
-                  width: 19,
-                  height: 19,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: accent,
-                    border: Border.all(color: Colors.white, width: 1.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.28),
-                        blurRadius: 4,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 130),
+          curve: Curves.easeOutCubic,
+          builder: (context, value, child) => Opacity(opacity: value, child: child),
+          child: Container(
+            alignment: Alignment.topRight,
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              border: Border.all(color: accent, width: 3),
+              borderRadius: borderRadius,
+            ),
+            child: showCheckBadge
+                ? TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0.72, end: 1.0),
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutBack,
+                    builder: (_, s, badge) => Transform.scale(scale: s, child: badge),
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: accent,
+                        border: Border.all(color: Colors.white, width: 1.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.28),
+                            blurRadius: 4,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  child: const Icon(Icons.check_rounded, size: 12.5, color: Colors.white),
-                )
-              : null,
+                      child: const Icon(Icons.check_rounded, size: 13, color: Colors.white),
+                    ),
+                  )
+                : null,
+          ),
         ),
       );
     }

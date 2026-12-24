@@ -830,10 +830,13 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                   minimumSize: const Size(0, 32),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
-                onPressed: () {
+                onPressed: () async {
                   PaintingBinding.instance.imageCache.clear();
                   PaintingBinding.instance.imageCache.clearLiveImages();
-                  showMacosToast(context, '已清理图片缓存', icon: Icons.check_rounded);
+                  await mediaFetchService.clearImageDiskCache();
+                  if (context.mounted) {
+                    showMacosToast(context, '已清理内存与磁盘缩略图缓存', icon: Icons.check_rounded);
+                  }
                 },
                 child: const Text('立即清理', style: TextStyle(fontSize: 13)),
               ),

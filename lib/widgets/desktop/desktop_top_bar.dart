@@ -40,6 +40,7 @@ class DesktopTopBar extends StatefulWidget {
   final VoidCallback? onToggleInspector;
   final VoidCallback? onZoomInStep;
   final VoidCallback? onZoomOutStep;
+  final VoidCallback? onLayoutWillChange;
   final FocusNode? searchFocusNode;
   final TextEditingController? searchController;
 
@@ -58,6 +59,7 @@ class DesktopTopBar extends StatefulWidget {
     this.onToggleInspector,
     this.onZoomInStep,
     this.onZoomOutStep,
+    this.onLayoutWillChange,
     this.searchFocusNode,
     this.searchController,
   });
@@ -385,19 +387,34 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                           icon: Icons.view_quilt_outlined,
                           tooltip: '瀑布流（保持原比例）',
                           selected: activeLayout == TileLayout.mosaic,
-                          onTap: () => settings.setTileLayout(CollectionPage.routeName, TileLayout.mosaic),
+                          onTap: () {
+                            if (activeLayout != TileLayout.mosaic) {
+                              widget.onLayoutWillChange?.call();
+                              settings.setTileLayout(CollectionPage.routeName, TileLayout.mosaic);
+                            }
+                          },
                         ),
                         _CapsuleSegBtn(
                           icon: Icons.grid_view_rounded,
                           tooltip: '方格布局',
                           selected: activeLayout == TileLayout.grid,
-                          onTap: () => settings.setTileLayout(CollectionPage.routeName, TileLayout.grid),
+                          onTap: () {
+                            if (activeLayout != TileLayout.grid) {
+                              widget.onLayoutWillChange?.call();
+                              settings.setTileLayout(CollectionPage.routeName, TileLayout.grid);
+                            }
+                          },
                         ),
                         _CapsuleSegBtn(
                           icon: Icons.view_list_outlined,
                           tooltip: '列表布局',
                           selected: activeLayout == TileLayout.list,
-                          onTap: () => settings.setTileLayout(CollectionPage.routeName, TileLayout.list),
+                          onTap: () {
+                            if (activeLayout != TileLayout.list) {
+                              widget.onLayoutWillChange?.call();
+                              settings.setTileLayout(CollectionPage.routeName, TileLayout.list);
+                            }
+                          },
                         ),
                         const MacosCapsuleDivider(),
                         _CapsuleIconBtn(

@@ -124,34 +124,11 @@ class const InteractiveTile({
 
     if (Platform.isMacOS) {
       final tileBaseChild = child;
-      child = Builder(
-        builder: (tileCtx) {
-          return Listener(
-            behavior: HitTestBehavior.translucent,
-            onPointerDown: (details) {
-              if (details.kind != PointerDeviceKind.mouse || details.buttons != kPrimaryButton) return;
-              if (HardwareKeyboard.instance.isShiftPressed) return;
-              final selection = tileCtx.read<Selection<AvesEntry>>();
-              final isSelected = selection.isSelecting && selection.isSelected({entry});
-              final draggedEntries = isSelected ? selection.selectedItems.toList() : [entry];
-              final box = tileCtx.findRenderObject() as RenderBox?;
-              final originSize = (box != null && box.hasSize) ? box.size : Size.square(thumbnailExtent);
-              MacosDesktopDragController.instance.armDrag(
-                draggedEntries,
-                details.position,
-                originSize: originSize,
-              );
-            },
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onSecondaryTapUp: (details) => _showDesktopContextMenu(tileCtx, details.globalPosition),
-                child: tileBaseChild,
-              ),
-            ),
-          );
-        },
+      child = _MacosTileMotionWrapper(
+        entry: entry,
+        thumbnailExtent: thumbnailExtent,
+        onSecondaryTapUp: (ctx, pos) => _showDesktopContextMenu(ctx, pos),
+        child: tileBaseChild,
       );
     }
 
@@ -318,4 +295,90 @@ class const Tile({
       );
     },
   );
+}
+
+/// GPU-composited hover sheen + subtle tactile press animation + drag arming for macOS grid tiles.
+class _MacosTileMotionWrapper extends StatefulWidget {
+  final AvesEntry entry;
+  final double thumbnailExtent;
+  final void Function(BuildContext context, Offset globalPosition) onSecondaryTapUp;
+  final Widget child;
+
+  const _MacosTileMotionWrapper({
+    required this.entry,
+    required this.thumbnailExtent,
+    required this.onSecondaryTapUp,
+    required this.child,
+  });
+
+  @override
+  State<_MacosTileMotionWrapper> createState() => _MacosTileMotionWrapperState();
+}
+
+class _MacosTileMotionWrapperState extends State<_MacosTileMotionWrapper> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (details) {
+        if (details.kind != PointerDeviceKind.mouse || details.buttons != kPrimaryButton) return;
+        setState(() => _pressed = true);
+        if (HardwareKeyboard.instance.isShiftPressed) return;
+        final selection = context.read<Selection<AvesEntry>>();
+        final isSelected = selection.isSelecting && selection.isSelected({widget.entry});
+        final draggedEntries = isSelected ? selection.selectedItems.toList() : [widget.entry];
+        final box = context.findRenderObject() as RenderBox?;
+        final originSize = (box != null && box.hasSize) ? box.size : Size.square(widget.thumbnailExtent);
+        MacosDesktopDragController.instance.armDrag(
+          draggedEntries,
+          details.position,
+          originSize: originSize,
+        );
+      },
+      onPointerUp: (_) {
+        if (_pressed) setState(() => _pressed = false);
+      },
+      onPointerCancel: (_) {
+        if (_pressed) setState(() => _pressed = false);
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() {
+          _hovered = false;
+          _pressed = false;
+        }),
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onSecondaryTapUp: (details) => widget.onSecondaryTapUp(context, details.globalPosition),
+          child: AnimatedScale(
+            scale: _pressed ? 0.98 : 1.0,
+            duration: const Duration(milliseconds: 95),
+            curve: Curves.easeOutCubic,
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                widget.child,
+                if (_hovered)
+                  IgnorePointer(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 110),
+                      opacity: _hovered ? 1.0 : 0.0,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.06),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:aves/model/device.dart';
@@ -23,8 +24,13 @@ class ServicePolicy._private() {
     }
 
     if (_concurrentTaskMax < 1) {
-      // the minimum is a magic number
-      _concurrentTaskMax = max(4, device.availableProcessors ?? 0);
+      if (Platform.isMacOS) {
+        // Saturate all Apple Silicon CPU & NVMe I/O pipelines
+        _concurrentTaskMax = max(12, Platform.numberOfProcessors * 2);
+      } else {
+        // the minimum is a magic number
+        _concurrentTaskMax = max(4, device.availableProcessors ?? 0);
+      }
     }
     return _concurrentTaskMax;
   }

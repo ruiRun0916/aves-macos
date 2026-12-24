@@ -83,8 +83,14 @@ class _HomePageState extends State<HomePage> with FeedbackMixin {
   @override
   void initState() {
     super.initState();
-    imageCache.maximumSize = 1000;
-    imageCache.maximumSizeBytes = 100 * (1 << 20); // MiB
+    if (Platform.isMacOS) {
+      // Desktop RAM budget: keep thousands of Retina thumbnails resident for instant 120fps scrolling
+      imageCache.maximumSize = 5000;
+      imageCache.maximumSizeBytes = 768 * (1 << 20); // 768 MiB
+    } else {
+      imageCache.maximumSize = 1000;
+      imageCache.maximumSizeBytes = 100 * (1 << 20); // MiB
+    }
   }
 
   @override
