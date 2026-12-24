@@ -160,6 +160,8 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       color: palette.sidebarBg,
       child: Column(
         children: [
+          // Reserve space for native macOS traffic lights (fullSizeContentView)
+          const SizedBox(height: 28),
           // 1. Active Folders (clean Finder-style)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 8, 2),

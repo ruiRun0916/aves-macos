@@ -19,12 +19,16 @@ class DesktopTopBar extends StatefulWidget {
   final CollectionLens collection;
   final Future<void> Function() onFoldersChanged;
   final VoidCallback onRefresh;
+  final bool showInspector;
+  final VoidCallback? onToggleInspector;
 
   const DesktopTopBar({
     super.key,
     required this.collection,
     required this.onFoldersChanged,
     required this.onRefresh,
+    this.showInspector = false,
+    this.onToggleInspector,
   });
 
   @override
@@ -298,6 +302,16 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
             tooltip: '刷新图库 (⌘R)',
             onPressed: widget.onRefresh,
           ),
+
+          if (widget.onToggleInspector != null) ...[
+            const SizedBox(width: 2),
+            MacosToolbarButton(
+              icon: Icons.info_outline_rounded,
+              tooltip: '显示 / 隐藏图片信息栏 (⌘I)',
+              active: widget.showInspector,
+              onPressed: widget.onToggleInspector,
+            ),
+          ],
         ],
       ),
     );

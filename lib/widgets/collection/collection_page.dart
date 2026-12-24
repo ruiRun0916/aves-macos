@@ -18,6 +18,7 @@ import 'package:aves/view/view.dart';
 import 'package:aves/widgets/collection/collection_grid.dart';
 import 'package:aves/widgets/collection/entry_set_action_delegate.dart';
 import 'package:aves/widgets/collection/selection_bar.dart';
+import 'package:aves/widgets/desktop/desktop_inspector.dart';
 import 'package:aves/widgets/desktop/desktop_sidebar.dart';
 import 'package:aves/widgets/desktop/desktop_top_bar.dart';
 import 'package:aves/widgets/desktop/macos_ui.dart';
@@ -103,6 +104,8 @@ class _CollectionPageState extends State<CollectionPage> {
   static const double _defaultSidebarWidth = 236.0;
   static double _cachedSidebarWidth = _defaultSidebarWidth;
   double _sidebarWidth = _cachedSidebarWidth;
+  static bool _cachedShowInspector = false;
+  bool _showInspector = _cachedShowInspector;
 
   @override
   void initState() {
@@ -184,6 +187,13 @@ class _CollectionPageState extends State<CollectionPage> {
     final key = event.logicalKey;
     final meta = HardwareKeyboard.instance.isMetaPressed;
 
+    if (meta && key == LogicalKeyboardKey.keyI) {
+      setState(() {
+        _showInspector = !_showInspector;
+        _cachedShowInspector = _showInspector;
+      });
+      return true;
+    }
     if (meta && key == LogicalKeyboardKey.keyA) {
       try {
         final selection = context.read<Selection<AvesEntry>>();
@@ -304,6 +314,13 @@ class _CollectionPageState extends State<CollectionPage> {
                         collection: _collection,
                         onFoldersChanged: _reloadForMacosFolders,
                         onRefresh: () => widget.source.init(scope: CollectionSource.fullScope),
+                        showInspector: _showInspector,
+                        onToggleInspector: () {
+                          setState(() {
+                            _showInspector = !_showInspector;
+                            _cachedShowInspector = _showInspector;
+                          });
+                        },
                       ),
                       Expanded(
                         child: hasFolders ? _buildBody(context) : _buildChooseFolderPrompt(context),
@@ -311,6 +328,33 @@ class _CollectionPageState extends State<CollectionPage> {
                     ],
                   ),
                 ),
+                if (_showInspector) ...[
+                  Container(width: 1, color: MacosPalette.of(context).divider),
+                  Builder(
+                    builder: (context) {
+                      final selection = context.watch<Selection<AvesEntry>>();
+                      final entries = _collection.sortedEntries;
+                      AvesEntry? inspectorEntry;
+                      if (selection.isSelecting && selection.selectedItems.isNotEmpty) {
+                        inspectorEntry = selection.selectedItems.first;
+                      } else if (_desktopFocusIndex >= 0 && _desktopFocusIndex < entries.length) {
+                        inspectorEntry = entries[_desktopFocusIndex];
+                      } else if (entries.isNotEmpty) {
+                        inspectorEntry = entries.first;
+                      }
+                      return DesktopInspectorPanel(
+                        entry: inspectorEntry,
+                        collection: _collection,
+                        onClose: () {
+                          setState(() {
+                            _showInspector = false;
+                            _cachedShowInspector = false;
+                          });
+                        },
+                      );
+                    },
+                  ),
+                ],
               ],
             ),
             if (canNavigate)

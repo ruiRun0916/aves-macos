@@ -10,6 +10,12 @@ class MainFlutterWindow: NSWindow {
     self.center()
     self.title = "Aves"
 
+    // Unified native macOS titlebar (traffic lights embedded into sidebar/toolbar)
+    self.styleMask.insert(.fullSizeContentView)
+    self.titlebarAppearsTransparent = true
+    self.titleVisibility = .hidden
+    self.isMovableByWindowBackground = true
+
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()
