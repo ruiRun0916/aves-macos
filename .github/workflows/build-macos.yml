@@ -43,7 +43,7 @@ jobs:
           ls -lh "$GITHUB_WORKSPACE/Aves-macOS.zip"
 
       - name: Upload macOS App Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Aves-macOS
           path: Aves-macOS.zip
