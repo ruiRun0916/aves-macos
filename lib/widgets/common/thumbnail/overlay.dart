@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'dart:io';
+
 import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/highlight.dart';
 import 'package:aves/model/selection.dart';
@@ -55,6 +57,17 @@ class _ThumbnailHighlightOverlayState extends State<ThumbnailHighlightOverlay> {
   Widget build(BuildContext context) {
     final highlightInfo = context.watch<HighlightInfo>();
     _highlightedNotifier.value = highlightInfo.contains(entry);
+    if (Platform.isMacOS) {
+      final highlighted = highlightInfo.contains(entry);
+      return Container(
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: highlighted ? Theme.of(context).colorScheme.primary : Colors.transparent,
+            width: 3.5,
+          ),
+        ),
+      );
+    }
     return Sweeper(
       builder: (context) => Container(
         decoration: BoxDecoration(

@@ -50,7 +50,7 @@ class const DecoratedThumbnail({
       heroPlaceholderBuilder: heroPlaceholderBuilder,
     );
 
-    final borderRadius = Platform.isMacOS ? BorderRadius.circular(4) : null;
+    final borderRadius = Platform.isMacOS ? BorderRadius.zero : null;
 
     child = Stack(
       fit: StackFit.passthrough,
@@ -78,7 +78,7 @@ class const DecoratedThumbnail({
           border: Border.fromBorderSide(
             BorderSide(
               color: borderColor(context).withValues(alpha: 0.5),
-              width: 0.5,
+              width: 0,
             ),
           ),
         ),

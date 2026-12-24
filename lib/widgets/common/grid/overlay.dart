@@ -69,7 +69,7 @@ class const GridItemSelectionOverlay<T>({
           final accent = MacosPalette.of(context).accent;
           return BoxDecoration(
             color: accent.withValues(alpha: 0.14),
-            border: Border.all(color: accent, width: 2.5),
+            border: Border.all(color: accent, width: 3),
             borderRadius: borderRadius,
           );
         }

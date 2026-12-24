@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:collection';
 import 'dart:math';
 
@@ -409,7 +410,7 @@ class CollectionLens with ChangeNotifier {
     sortFactor = settings.getEffectiveCollectionSortFactor(_filters);
     sortReverse = settings.getEffectiveCollectionSortReverse(_filters);
     sortRandomSeed = settings.collectionSortRandomSeed;
-    sectionFactor = settings.getEffectiveCollectionSectionFactor(_filters);
+    sectionFactor = Platform.isMacOS && sortFactor == SortFactor.date ? EntrySectionFactor.month : settings.getEffectiveCollectionSectionFactor(_filters);
     calendar = settings.calendar;
   }
 

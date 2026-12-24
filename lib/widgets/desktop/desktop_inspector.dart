@@ -1,5 +1,4 @@
 import 'package:aves/model/entry/entry.dart';
-import 'package:aves/model/entry/extensions/catalog.dart';
 import 'package:aves/model/entry/extensions/props.dart';
 import 'package:aves/model/favourites.dart';
 import 'package:aves/model/source/collection_lens.dart';
@@ -11,6 +10,8 @@ import 'package:aves_model/aves_model.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+/// Right-hand inspector styled after Apple Photos' info pane:
+/// Neutral canvas, rounded preview card, metadata rows, and blue action icons.
 class DesktopInspectorPanel extends StatelessWidget {
   final AvesEntry? entry;
   final CollectionLens collection;
@@ -34,7 +35,7 @@ class DesktopInspectorPanel extends StatelessWidget {
     if (millis == null || millis <= 0) return '—';
     final d = DateTime.fromMillisecondsSinceEpoch(millis);
     String pad(int n) => n.toString().padLeft(2, '0');
-    return '${d.year}-${pad(d.month)}-${pad(d.day)} ${pad(d.hour)}:${pad(d.minute)}';
+    return '${d.year}年${d.month}月${d.day}日 ${pad(d.hour)}:${pad(d.minute)}';
   }
 
   @override
@@ -43,35 +44,28 @@ class DesktopInspectorPanel extends StatelessWidget {
     final item = entry;
 
     return Container(
-      width: 256,
-      color: palette.sidebarBg,
+      width: 260,
+      color: palette.canvasBg,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header
           Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: palette.divider)),
+              border: Border(bottom: BorderSide(color: palette.divider, width: 0.5)),
             ),
             child: Row(
               children: [
-                Icon(Icons.info_outline_rounded, size: 15, color: palette.secondaryText),
-                const SizedBox(width: 6),
                 Text(
-                  '图片信息',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: palette.primaryText,
-                  ),
+                  '信息',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: palette.primaryText),
                 ),
                 const Spacer(),
                 MacosToolbarButton(
                   icon: Icons.close_rounded,
-                  tooltip: '隐藏信息栏 (⌘I)',
-                  size: 22,
+                  tooltip: '关闭信息栏 (⌘I)',
+                  size: 24,
                   onPressed: onClose,
                 ),
               ],
@@ -81,66 +75,57 @@ class DesktopInspectorPanel extends StatelessWidget {
           Expanded(
             child: item == null
                 ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(
-                        '选择或用方向键聚焦一张图片\n以查看详细信息',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: palette.secondaryText, height: 1.5),
-                      ),
+                    child: Text(
+                      '选择一张照片以查看信息',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: palette.secondaryText),
                     ),
                   )
                 : ListView(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                     children: [
-                      // Preview Card
-                      Container(
-                        height: 170,
-                        decoration: BoxDecoration(
-                          color: palette.controlFill,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: palette.divider),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(7),
-                          child: ThumbnailImage(
-                            entry: item,
-                            extent: 220,
-                            devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-                            isMosaic: false,
+                      Text(
+                        item.bestTitle ?? (item.path != null ? p.basename(item.path!) : '未命名'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: palette.primaryText),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _formatDate(item.bestDate?.millisecondsSinceEpoch),
+                        style: TextStyle(fontSize: 12, color: palette.secondaryText),
+                      ),
+                      const SizedBox(height: 12),
+
+                      AspectRatio(
+                        aspectRatio: item.displayAspectRatio > 0 ? item.displayAspectRatio : 1.0,
+                        child: Container(
+                          constraints: const BoxConstraints(maxHeight: 220),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: palette.divider, width: 0.5),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: ThumbnailImage(
+                              entry: item,
+                              extent: 240,
+                              devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                              isMosaic: false,
+                              fit: BoxFit.contain,
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 12),
 
-                      // Filename
-                      Text(
-                        item.bestTitle ?? (item.path != null ? p.basename(item.path!) : '未命名'),
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: palette.primaryText,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${item.mimeType.split('/').last.toUpperCase()}  ·  ${item.displaySize.width.round()} × ${item.displaySize.height.round()}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          color: palette.secondaryText,
-                        ),
-                      ),
-
-                      const SizedBox(height: 12),
-                      // Quick Actions Row
+                      const SizedBox(height: 14),
                       Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
-                          _quickBtn(
-                            context,
+                          _circleAction(
+                            palette,
                             icon: favourites.isFavourite(item) ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                            tooltip: favourites.isFavourite(item) ? '取消收藏' : '收藏',
-                            active: favourites.isFavourite(item),
+                            tooltip: favourites.isFavourite(item) ? '取消收藏' : '添加到个人收藏',
                             onTap: () async {
                               if (favourites.isFavourite(item)) {
                                 await favourites.removeEntries({item});
@@ -149,68 +134,55 @@ class DesktopInspectorPanel extends StatelessWidget {
                               }
                             },
                           ),
-                          const SizedBox(width: 6),
-                          _quickBtn(
-                            context,
+                          _circleAction(
+                            palette,
                             icon: Icons.rotate_right_rounded,
                             tooltip: '顺时针旋转 90°',
                             onTap: () => EntryActionDelegate(item, item, collection).onActionSelected(context, EntryAction.rotateCW),
                           ),
-                          const SizedBox(width: 6),
-                          _quickBtn(
-                            context,
+                          _circleAction(
+                            palette,
                             icon: Icons.folder_open_rounded,
                             tooltip: '在访达中显示',
                             onTap: () => appService.shareSingle(item.uri, item.mimeType),
                           ),
-                          const SizedBox(width: 6),
-                          _quickBtn(
-                            context,
+                          _circleAction(
+                            palette,
                             icon: Icons.link_rounded,
                             tooltip: '复制文件路径',
                             onTap: () async {
                               await appService.copyToClipboard(text: item.path ?? item.uri);
-                              if (context.mounted) {
-                                showMacosToast(context, '已复制文件路径', icon: Icons.check_rounded);
-                              }
+                              if (context.mounted) showMacosToast(context, '已复制文件路径', icon: Icons.check_rounded);
                             },
                           ),
                         ],
                       ),
 
                       const SizedBox(height: 16),
-                      Container(height: 1, color: palette.divider),
-                      const SizedBox(height: 12),
+                      Container(height: 0.5, color: palette.divider),
+                      const SizedBox(height: 14),
 
-                      // Metadata Rows
-                      _metaRow(palette, '分辨率', '${item.displaySize.width.round()} × ${item.displaySize.height.round()} px'),
-                      _metaRow(palette, '体积', _formatSize(item.sizeBytes)),
-                      _metaRow(palette, '格式', item.mimeType),
-                      _metaRow(palette, '日期', _formatDate(item.bestDate?.millisecondsSinceEpoch)),
-                      if (item.directory != null) _metaRow(palette, '相册', p.basename(item.directory!)),
+                      _metaRow(palette, '尺寸', '${item.displaySize.width.round()} × ${item.displaySize.height.round()}'),
+                      _metaRow(palette, '大小', _formatSize(item.sizeBytes)),
+                      _metaRow(palette, '格式', item.mimeType.split('/').last.toUpperCase()),
+                      if (item.directory != null) _metaRow(palette, '相簿', p.basename(item.directory!)),
                       if (item.rating > 0) _metaRow(palette, '评分', '★' * item.rating),
 
                       if (item.tags.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          '标签',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: palette.secondaryText),
-                        ),
+                        const SizedBox(height: 12),
+                        Text('标签', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: palette.secondaryText)),
                         const SizedBox(height: 6),
                         Wrap(
                           spacing: 5,
                           runSpacing: 5,
                           children: item.tags.map((tag) {
                             return Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                               decoration: BoxDecoration(
                                 color: palette.controlFill,
                                 borderRadius: BorderRadius.circular(5),
                               ),
-                              child: Text(
-                                '#$tag',
-                                style: TextStyle(fontSize: 11, color: palette.primaryText),
-                              ),
+                              child: Text(tag, style: TextStyle(fontSize: 11, color: palette.primaryText)),
                             );
                           }).toList(),
                         ),
@@ -218,14 +190,11 @@ class DesktopInspectorPanel extends StatelessWidget {
 
                       if (item.path != null) ...[
                         const SizedBox(height: 14),
-                        Text(
-                          '路径',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: palette.secondaryText),
-                        ),
+                        Text('路径', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: palette.secondaryText)),
                         const SizedBox(height: 4),
                         SelectableText(
                           item.path!,
-                          style: TextStyle(fontSize: 10.5, color: palette.secondaryText, height: 1.4),
+                          style: TextStyle(fontSize: 10.5, color: palette.secondaryText, height: 1.45),
                         ),
                       ],
                     ],
@@ -236,27 +205,23 @@ class DesktopInspectorPanel extends StatelessWidget {
     );
   }
 
-  Widget _quickBtn(
-    BuildContext context, {
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onTap,
-    bool active = false,
-  }) {
-    final palette = MacosPalette.of(context);
-    return Expanded(
-      child: Container(
-        height: 28,
-        decoration: BoxDecoration(
-          color: active ? palette.selectedBg : palette.controlFill,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: MacosToolbarButton(
-          icon: icon,
-          tooltip: tooltip,
-          active: active,
-          size: 28,
-          onPressed: onTap,
+  Widget _circleAction(MacosPalette palette, {required IconData icon, required String tooltip, required VoidCallback onTap}) {
+    return Tooltip(
+      message: tooltip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: palette.controlFill,
+            ),
+            child: Icon(icon, size: 18, color: palette.accent),
+          ),
         ),
       ),
     );
@@ -264,22 +229,16 @@ class DesktopInspectorPanel extends StatelessWidget {
 
   Widget _metaRow(MacosPalette palette, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 9),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 52,
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 11.5, color: palette.secondaryText),
-            ),
-          ),
+          SizedBox(width: 46, child: Text(label, style: TextStyle(fontSize: 12, color: palette.secondaryText))),
           Expanded(
             child: Text(
               value,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 fontFeatures: const [FontFeature.tabularFigures()],
                 color: palette.primaryText,
               ),

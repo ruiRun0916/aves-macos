@@ -7,6 +7,7 @@ import 'package:aves/model/filters/covered/tag.dart';
 import 'package:aves/model/filters/favourite.dart';
 import 'package:aves/model/filters/filters.dart';
 import 'package:aves/model/filters/mime.dart';
+import 'package:aves/model/filters/recent.dart';
 import 'package:aves/model/filters/trash.dart';
 import 'package:aves/model/filters/type.dart';
 import 'package:aves/model/selection.dart';
@@ -18,18 +19,20 @@ import 'package:aves/services/common/services.dart';
 import 'package:aves/services/macos/macos_folder_manager.dart';
 import 'package:aves/services/media/enums.dart';
 import 'package:aves/widgets/collection/collection_page.dart';
+import 'package:aves/widgets/common/thumbnail/image.dart';
 import 'package:aves/widgets/desktop/macos_drag_controller.dart';
 import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/settings/settings_page.dart';
-import 'package:aves/widgets/stats/stats_page.dart';
 import 'package:aves_model/aves_model.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
+/// Sidebar styled directly after Apple Photos on macOS:
+/// - Blue outline icons + neutral gray selection pill
+/// - Collapsible sections ("图库", "所有相簿") with thin chevrons
+/// - Hierarchical album rows with real 28x28 cover thumbnails
+/// - Drag-and-drop target support for moving photos into albums
 class DesktopSidebar extends StatefulWidget {
   final double width;
   final CollectionLens collection;
@@ -37,7 +40,7 @@ class DesktopSidebar extends StatefulWidget {
 
   const DesktopSidebar({
     super.key,
-    this.width = 236.0,
+    this.width = 232.0,
     required this.collection,
     required this.onFoldersChanged,
   });
@@ -47,6 +50,11 @@ class DesktopSidebar extends StatefulWidget {
 }
 
 class _DesktopSidebarState extends State<DesktopSidebar> {
+  static const _photosBlue = Color(0xFF0A84FF);
+  bool _libraryExpanded = true;
+  bool _albumsExpanded = true;
+  final Set<String> _expandedFolders = {};
+
   final MacosFolderManager _folderManager = MacosFolderManager.instance;
   final Map<String, GlobalKey> zoneKeys = {};
 
@@ -124,9 +132,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
         destinationAlbums: {albumPath},
         movedOps: movedOps,
       );
-      if (selection.isSelecting) {
-        selection.browse();
-      }
+      if (selection.isSelecting) selection.browse();
       if (context.mounted) {
         showMacosToast(
           context,
@@ -150,15 +156,11 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
     final selection = context.read<Selection<AvesEntry>>();
     final deletedUris = <String>{};
     await for (final op in mediaEditService.delete(entries: entries)) {
-      if (op.success) {
-        deletedUris.add(op.uri);
-      }
+      if (op.success) deletedUris.add(op.uri);
     }
     if (deletedUris.isNotEmpty) {
       await source.removeEntries(deletedUris, includeTrash: true);
-      if (selection.isSelecting) {
-        selection.browse();
-      }
+      if (selection.isSelecting) selection.browse();
       if (context.mounted) {
         showMacosToast(context, '已将 ${deletedUris.length} 张图片移到废纸篓', icon: Icons.delete_outline_rounded);
       }
@@ -167,199 +169,123 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = MacosPalette.of(context);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final sidebarBg = isDark ? const Color(0xFF232326) : const Color(0xFFF2F2F5);
+    final hairline = isDark ? const Color(0x1FFFFFFF) : const Color(0x1A000000);
+    final dividerText = isDark ? const Color(0xFF98989D) : const Color(0xFF6E6E73);
+
     final source = context.watch<CollectionSource>();
-    final albums = source.rawAlbums.toList()..sort(source.compareAlbumsByName);
-    final tags = source.sortedTags;
+    final rawAlbums = source.rawAlbums.toList()..sort(source.compareAlbumsByName);
     final folders = _folderManager.folders;
+
+    // Build parent->children map for hierarchical tree like Apple Photos
+    final Set<String> albumSet = rawAlbums.toSet();
+    final Map<String, List<String>> childrenMap = {};
+    final List<String> topLevelAlbums = [];
+    for (final album in rawAlbums) {
+      final parent = p.dirname(album);
+      if (albumSet.contains(parent)) {
+        childrenMap.putIfAbsent(parent, () => []).add(album);
+      } else {
+        topLevelAlbums.add(album);
+      }
+    }
 
     return Container(
       width: widget.width,
-      color: palette.sidebarBg,
+      color: sidebarBg,
       child: Column(
         children: [
-          // Reserve space for native macOS traffic lights (fullSizeContentView)
-          const SizedBox(height: 28),
-          // 1. Active Folders (clean Finder-style)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 8, 2),
-            child: Row(
-              children: [
-                Text(
-                  '访问目录',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: palette.secondaryText,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-                const Spacer(),
-                MacosToolbarButton(
-                  icon: Icons.folder_open_rounded,
-                  tooltip: '切换访问目录 (⌘O)',
-                  size: 22,
-                  onPressed: () async {
-                    if (await _folderManager.chooseSingleFolder()) {
-                      await widget.onFoldersChanged();
-                    }
-                  },
-                ),
-                MacosToolbarButton(
-                  icon: Icons.add_rounded,
-                  tooltip: '追加文件夹',
-                  size: 22,
-                  onPressed: () async {
-                    if (await _folderManager.addFolder()) {
-                      await widget.onFoldersChanged();
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-          if (folders.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: _SidebarNavItem(
-                icon: Icons.folder_open_rounded,
-                iconColor: palette.accent,
-                label: '选择图片文件夹...',
-                selected: false,
-                onTap: () async {
-                  if (await _folderManager.chooseSingleFolder()) {
-                    await widget.onFoldersChanged();
-                  }
-                },
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Column(
-                children: folders.map((folderPath) {
-                  return _SidebarFolderRow(
-                    folderPath: folderPath,
-                    onRemove: () async {
-                      await _folderManager.removeFolder(folderPath);
-                      await widget.onFoldersChanged();
-                    },
-                  );
-                }).toList(),
-              ),
-            ),
+          // Native traffic-light region (fullSizeContentView)
+          const SizedBox(height: 34),
 
-          const SizedBox(height: 6),
-
-          // 2. Scrollable Navigation Sections
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               children: [
-                _sectionHeader(palette, '图库'),
-                _SidebarNavItem(
-                  icon: Icons.photo_library_outlined,
-                  label: '全部图片',
-                  count: source.visibleEntries.length,
-                  selected: _isFilterActive(null),
-                  onTap: () => _navigateToFilters({}),
+                // ---- 图库 section ----
+                _SectionDisclosureHeader(
+                  title: '图库',
+                  expanded: _libraryExpanded,
+                  textColor: dividerText,
+                  onToggle: () => setState(() => _libraryExpanded = !_libraryExpanded),
                 ),
-                _SidebarNavItem(
-                  dropKey: 'favourites',
-                  zoneKeys: zoneKeys,
-                  icon: Icons.favorite_rounded,
-                  iconColor: const Color(0xFFFF375F),
-                  label: '收藏',
-                  count: favourites.count,
-                  selected: _isFilterActive(FavouriteFilter.instance),
-                  onTap: () => _navigateToFilters({FavouriteFilter.instance}),
-                ),
-                _SidebarNavItem(
-                  icon: Icons.gif_box_outlined,
-                  iconColor: const Color(0xFF30D158),
-                  label: '动图',
-                  selected: _isFilterActive(TypeFilter.animated),
-                  onTap: () => _navigateToFilters({TypeFilter.animated}),
-                ),
-                _SidebarNavItem(
-                  icon: Icons.movie_outlined,
-                  iconColor: const Color(0xFFFF9F0A),
-                  label: '视频',
-                  selected: _isFilterActive(MimeFilter.video),
-                  onTap: () => _navigateToFilters({MimeFilter.video}),
-                ),
-                if (settings.enableBin)
-                  _SidebarNavItem(
-                    dropKey: 'trash',
+                if (_libraryExpanded) ...[
+                  _ApplePhotosNavRow(
+                    icon: Icons.photo_library_outlined,
+                    label: '图库',
+                    selected: _isFilterActive(null),
+                    onTap: () => _navigateToFilters({}),
+                  ),
+                  _ApplePhotosNavRow(
+                    dropKey: 'favourites',
                     zoneKeys: zoneKeys,
-                    icon: Icons.delete_outline_rounded,
-                    label: '回收站',
-                    count: source.trashedEntries.length,
-                    selected: _isFilterActive(TrashFilter.instance),
-                    dropColor: palette.destructive,
-                    onTap: () => _navigateToFilters({TrashFilter.instance}),
+                    icon: Icons.favorite_border_rounded,
+                    label: '个人收藏',
+                    count: favourites.count > 0 ? favourites.count : null,
+                    selected: _isFilterActive(FavouriteFilter.instance),
+                    onTap: () => _navigateToFilters({FavouriteFilter.instance}),
                   ),
-
-                if (folders.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 4, 0, 4),
-                    child: Row(
-                      children: [
-                        Text(
-                          '相册 (${albums.length})',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: palette.secondaryText,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                        const Spacer(),
-                        MacosToolbarButton(
-                          icon: Icons.create_new_folder_outlined,
-                          tooltip: '新建相册',
-                          size: 22,
-                          onPressed: () => _showCreateAlbumDialog(context, parentFolder: folders.first),
-                        ),
-                      ],
-                    ),
+                  _ApplePhotosNavRow(
+                    icon: Icons.south_west_rounded,
+                    label: '最近保存',
+                    selected: _isFilterActive(RecentlyAddedFilter.instance),
+                    onTap: () => _navigateToFilters({RecentlyAddedFilter.instance}),
                   ),
-                  if (albums.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      child: Text(
-                        '暂无子相册，点击 + 新建',
-                        style: TextStyle(fontSize: 12, color: palette.secondaryText),
-                      ),
-                    ),
-                  ...albums.map((album) {
-                    final filter = StoredAlbumFilter(album, source.getStoredAlbumDisplayName(context, album));
-                    final code = 'album:$album';
-                    return _SidebarNavItem(
-                      dropKey: code,
+                  _ApplePhotosNavRow(
+                    icon: Icons.videocam_outlined,
+                    label: '视频',
+                    selected: _isFilterActive(MimeFilter.video),
+                    onTap: () => _navigateToFilters({MimeFilter.video}),
+                  ),
+                  _ApplePhotosNavRow(
+                    icon: Icons.gif_box_outlined,
+                    label: '动图',
+                    selected: _isFilterActive(TypeFilter.animated),
+                    onTap: () => _navigateToFilters({TypeFilter.animated}),
+                  ),
+                  if (settings.enableBin)
+                    _ApplePhotosNavRow(
+                      dropKey: 'trash',
                       zoneKeys: zoneKeys,
-                      icon: Icons.folder_outlined,
-                      label: p.basename(album),
-                      count: source.albumEntryCount(filter),
-                      selected: _isFilterActive(filter),
-                      onTap: () => _navigateToFilters({filter}),
-                      onSecondaryTapUp: (details) => _showAlbumContextMenu(context, album, details.globalPosition),
-                    );
-                  }),
+                      icon: Icons.delete_outline_rounded,
+                      label: '最近删除',
+                      count: source.trashedEntries.isNotEmpty ? source.trashedEntries.length : null,
+                      selected: _isFilterActive(TrashFilter.instance),
+                      onTap: () => _navigateToFilters({TrashFilter.instance}),
+                    ),
                 ],
 
-                if (tags.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _sectionHeader(palette, '标签 (${tags.length})'),
-                  ...tags.take(40).map((tag) {
-                    final filter = TagFilter(tag);
-                    return _SidebarNavItem(
-                      icon: Icons.tag_rounded,
-                      label: tag,
-                      count: source.tagEntryCount(filter),
-                      selected: _isFilterActive(filter),
-                      onTap: () => _navigateToFilters({filter}),
+                const SizedBox(height: 14),
+
+                // ---- 所有相簿 section ----
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SectionDisclosureHeader(
+                        title: '所有相簿',
+                        expanded: _albumsExpanded,
+                        textColor: dividerText,
+                        onToggle: () => setState(() => _albumsExpanded = !_albumsExpanded),
+                      ),
+                    ),
+                    if (folders.isNotEmpty)
+                      _SmallIconAction(
+                        icon: Icons.add_rounded,
+                        tooltip: '新建相簿',
+                        onTap: () => _showCreateAlbumDialog(context, parentFolder: folders.first),
+                      ),
+                  ],
+                ),
+                if (_albumsExpanded) ...[
+                  ...topLevelAlbums.map((album) {
+                    return _buildAlbumTreeNode(
+                      context: context,
+                      source: source,
+                      album: album,
+                      childrenMap: childrenMap,
+                      depth: 0,
                     );
                   }),
                 ],
@@ -367,52 +293,41 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
             ),
           ),
 
-          // 3. Bottom Quick Utility Row
-          Container(height: 1, color: palette.divider),
+          // Bottom utility bar (compact Apple Photos style)
+          Container(height: 1, color: hairline),
           Container(
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                MacosToolbarButton(
-                  icon: Icons.bar_chart_rounded,
-                  tooltip: '图库统计',
-                  size: 26,
-                  onPressed: () {
-                    Navigator.maybeOf(context)?.push(
-                      MaterialPageRoute(
-                        settings: const RouteSettings(name: StatsPage.routeName),
-                        builder: (_) => StatsPage(
-                          entries: widget.collection.sortedEntries.toSet(),
-                          source: source,
-                          parentCollection: widget.collection,
-                        ),
-                      ),
-                    );
+                _SmallIconAction(
+                  icon: Icons.folder_open_outlined,
+                  tooltip: '选择访问目录 (⌘O)',
+                  onTap: () async {
+                    if (await _folderManager.chooseSingleFolder()) {
+                      await widget.onFoldersChanged();
+                    }
                   },
                 ),
-                MacosToolbarButton(
-                  icon: settings.themeBrightness == AvesThemeBrightness.light ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                _SmallIconAction(
+                  icon: Icons.refresh_rounded,
+                  tooltip: '重新扫描图库 (⌘R)',
+                  onTap: () => source.init(scope: CollectionSource.fullScope),
+                ),
+                _SmallIconAction(
+                  icon: settings.themeBrightness == AvesThemeBrightness.light ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
                   tooltip: '切换浅色 / 深色模式',
-                  size: 26,
-                  onPressed: () {
+                  onTap: () {
                     settings.themeBrightness = settings.themeBrightness == AvesThemeBrightness.light
                         ? AvesThemeBrightness.dark
                         : AvesThemeBrightness.light;
                   },
                 ),
-                MacosToolbarButton(
-                  icon: Icons.launch_rounded,
-                  tooltip: '在访达中打开当前目录',
-                  size: 26,
-                  onPressed: folders.isEmpty ? null : () => appService.open(folders.first, 'inode/directory', forceChooser: false),
-                ),
-                MacosToolbarButton(
+                _SmallIconAction(
                   icon: Icons.settings_outlined,
                   tooltip: '设置',
-                  size: 26,
-                  onPressed: () {
+                  onTap: () {
                     Navigator.maybeOf(context)?.push(
                       MaterialPageRoute(
                         settings: const RouteSettings(name: SettingsPage.routeName),
@@ -429,12 +344,61 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
     );
   }
 
+  Widget _buildAlbumTreeNode({
+    required BuildContext context,
+    required CollectionSource source,
+    required String album,
+    required Map<String, List<String>> childrenMap,
+    required int depth,
+  }) {
+    final children = childrenMap[album] ?? const <String>[];
+    final hasChildren = children.isNotEmpty;
+    final isExpanded = _expandedFolders.contains(album);
+    final filter = StoredAlbumFilter(album, source.getStoredAlbumDisplayName(context, album));
+    final coverEntry = source.coverEntry(filter);
+    final code = 'album:$album';
+
+    return Column(
+      children: [
+        _ApplePhotosAlbumRow(
+          dropKey: code,
+          zoneKeys: zoneKeys,
+          label: p.basename(album),
+          coverEntry: coverEntry,
+          depth: depth,
+          hasChildren: hasChildren,
+          expanded: isExpanded,
+          selected: _isFilterActive(filter),
+          onToggleExpand: hasChildren
+              ? () => setState(() {
+                    if (isExpanded) {
+                      _expandedFolders.remove(album);
+                    } else {
+                      _expandedFolders.add(album);
+                    }
+                  })
+              : null,
+          onTap: () => _navigateToFilters({filter}),
+          onSecondaryTapUp: (details) => _showAlbumContextMenu(context, album, details.globalPosition),
+        ),
+        if (hasChildren && isExpanded)
+          ...children.map((child) => _buildAlbumTreeNode(
+                context: context,
+                source: source,
+                album: child,
+                childrenMap: childrenMap,
+                depth: depth + 1,
+              )),
+      ],
+    );
+  }
+
   Future<void> _showCreateAlbumDialog(BuildContext context, {required String parentFolder}) async {
     final controller = TextEditingController();
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('新建相册'),
+        title: const Text('新建相簿'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -444,10 +408,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
             TextField(
               controller: controller,
               autofocus: true,
-              decoration: const InputDecoration(
-                hintText: '输入相册名称',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(hintText: '输入相簿名称', border: OutlineInputBorder()),
               onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
             ),
           ],
@@ -464,9 +425,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
     final newPath = p.join(parentFolder, name);
     try {
       await Directory(newPath).create(recursive: true);
-      if (context.mounted) {
-        context.read<CollectionSource>().createStoredAlbum(newPath);
-      }
+      if (context.mounted) context.read<CollectionSource>().createStoredAlbum(newPath);
       setState(() {});
     } catch (_) {}
   }
@@ -476,11 +435,11 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       context: context,
       position: globalPosition,
       items: const [
-        MacosMenuItem(value: 'new_sub', label: '新建子相册...', icon: Icons.create_new_folder_outlined),
-        MacosMenuItem(value: 'rename', label: '重命名相册...', icon: Icons.drive_file_rename_outline_rounded),
+        MacosMenuItem(value: 'new_sub', label: '新建子相簿...', icon: Icons.create_new_folder_outlined),
+        MacosMenuItem(value: 'rename', label: '重命名相簿...', icon: Icons.drive_file_rename_outline_rounded),
         MacosMenuItem(value: 'finder', label: '在访达中显示', icon: Icons.folder_open_rounded),
         MacosMenuDivider(),
-        MacosMenuItem(value: 'delete_empty', label: '删除空相册', icon: Icons.delete_outline_rounded, destructive: true),
+        MacosMenuItem(value: 'delete_empty', label: '删除空相簿', icon: Icons.delete_outline_rounded, destructive: true),
       ],
     );
     if (chosen == null || !context.mounted) return;
@@ -493,7 +452,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
         final newName = await showDialog<String>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('重命名相册'),
+            title: const Text('重命名相簿'),
             content: TextField(
               controller: controller,
               autofocus: true,
@@ -508,9 +467,8 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
         );
         controller.dispose();
         if (newName != null && newName.isNotEmpty && newName != p.basename(albumPath)) {
-          final destPath = p.join(p.dirname(albumPath), newName);
           try {
-            await Directory(albumPath).rename(destPath);
+            await Directory(albumPath).rename(p.join(p.dirname(albumPath), newName));
             await widget.onFoldersChanged();
           } catch (_) {}
         }
@@ -523,87 +481,53 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
             await dir.delete();
             await widget.onFoldersChanged();
           } else if (context.mounted) {
-            showMacosToast(context, '相册不为空，无法直接删除', icon: Icons.warning_amber_rounded);
+            showMacosToast(context, '相簿不为空，无法直接删除', icon: Icons.warning_amber_rounded);
           }
         } catch (_) {}
     }
   }
-
-  Widget _sectionHeader(MacosPalette palette, String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: palette.secondaryText,
-          letterSpacing: 0.2,
-        ),
-      ),
-    );
-  }
 }
 
-class _SidebarFolderRow extends StatefulWidget {
-  final String folderPath;
-  final VoidCallback onRemove;
+class _SectionDisclosureHeader extends StatelessWidget {
+  final String title;
+  final bool expanded;
+  final Color textColor;
+  final VoidCallback onToggle;
 
-  const _SidebarFolderRow({
-    required this.folderPath,
-    required this.onRemove,
+  const _SectionDisclosureHeader({
+    required this.title,
+    required this.expanded,
+    required this.textColor,
+    required this.onToggle,
   });
 
   @override
-  State<_SidebarFolderRow> createState() => _SidebarFolderRowState();
-}
-
-class _SidebarFolderRowState extends State<_SidebarFolderRow> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final palette = MacosPalette.of(context);
-    final name = p.basename(widget.folderPath);
-
-    return Tooltip(
-      message: widget.folderPath,
-      waitDuration: const Duration(milliseconds: 500),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: Container(
-          height: 26,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: _hovered ? palette.controlHover : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
-          ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onToggle,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 4, 5),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.folder_rounded, size: 15, color: palette.accent),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: palette.primaryText,
-                  ),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: textColor,
+                  letterSpacing: -0.05,
                 ),
               ),
-              if (_hovered)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onRemove,
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: Icon(Icons.close_rounded, size: 13, color: palette.secondaryText),
-                  ),
-                ),
+              const SizedBox(width: 4),
+              Icon(
+                expanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_right_rounded,
+                size: 14,
+                color: textColor.withValues(alpha: 0.75),
+              ),
             ],
           ),
         ),
@@ -612,68 +536,77 @@ class _SidebarFolderRowState extends State<_SidebarFolderRow> {
   }
 }
 
-class _SidebarNavItem extends StatefulWidget {
-  final String? dropKey;
-  final Map<String, GlobalKey>? zoneKeys;
+class _SmallIconAction extends StatefulWidget {
   final IconData icon;
-  final Color? iconColor;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _SmallIconAction({required this.icon, required this.tooltip, required this.onTap});
+
+  @override
+  State<_SmallIconAction> createState() => _SmallIconActionState();
+}
+
+class _SmallIconActionState extends State<_SmallIconAction> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Container(
+            width: 26,
+            height: 24,
+            decoration: BoxDecoration(
+              color: _hovered ? (isDark ? const Color(0x14FFFFFF) : const Color(0x0F000000)) : Colors.transparent,
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: Icon(widget.icon, size: 15, color: isDark ? const Color(0xFFD1D1D6) : const Color(0xFF424245)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ApplePhotosNavRow extends StatefulWidget {
+  final IconData icon;
   final String label;
   final int? count;
   final bool selected;
-  final Color? dropColor;
   final VoidCallback onTap;
-  final void Function(TapUpDetails)? onSecondaryTapUp;
+  final String? dropKey;
+  final Map<String, GlobalKey>? zoneKeys;
 
-  const _SidebarNavItem({
-    super.key,
+  const _ApplePhotosNavRow({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.count,
     this.dropKey,
     this.zoneKeys,
-    required this.icon,
-    this.iconColor,
-    required this.label,
-    this.count,
-    required this.selected,
-    this.dropColor,
-    required this.onTap,
-    this.onSecondaryTapUp,
   });
 
   @override
-  State<_SidebarNavItem> createState() => _SidebarNavItemState();
+  State<_ApplePhotosNavRow> createState() => _ApplePhotosNavRowState();
 }
 
-class _SidebarNavItemState extends State<_SidebarNavItem> {
+class _ApplePhotosNavRowState extends State<_ApplePhotosNavRow> {
   bool _hovered = false;
-
-  Future<void> _onDrop(List<AvesEntry> entries, bool copy) async {
-    final key = widget.dropKey ?? '';
-    final st = context.findAncestorStateOfType<_DesktopSidebarState>();
-    if (st == null) return;
-    if (key == 'favourites') {
-      await st._handleDropToFavourites(entries);
-    } else if (key == 'trash') {
-      await st._handleDropToTrash(entries);
-    } else if (key.startsWith('album:')) {
-      final albumPath = key.substring('album:'.length);
-      await st._handleDropToAlbum(albumPath, entries, copy: copy);
-    }
-  }
 
   @override
   void initState() {
     super.initState();
-    _registerTarget();
-  }
-
-  @override
-  void didUpdateWidget(covariant _SidebarNavItem oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.dropKey != widget.dropKey) {
-      if (oldWidget.dropKey != null) {
-        MacosDesktopDragController.instance.unregisterDropTarget(oldWidget.dropKey!);
-      }
-      _registerTarget();
-    }
+    _registerDrop();
   }
 
   @override
@@ -684,33 +617,177 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
     super.dispose();
   }
 
-  void _registerTarget() {
+  Future<void> _onDrop(List<AvesEntry> entries, bool copy) async {
+    final st = context.findAncestorStateOfType<_DesktopSidebarState>();
+    if (st == null) return;
+    if (widget.dropKey == 'favourites') {
+      await st._handleDropToFavourites(entries);
+    } else if (widget.dropKey == 'trash') {
+      await st._handleDropToTrash(entries);
+    }
+  }
+
+  void _registerDrop() {
     final key = widget.dropKey;
-    if (key == null) return;
-    final gk = widget.zoneKeys!.putIfAbsent(key, () => GlobalKey());
+    if (key == null || widget.zoneKeys == null) return;
     MacosDesktopDragController.instance.registerDropTarget(
       code: key,
-      key: gk,
+      key: widget.zoneKeys!.putIfAbsent(key, () => GlobalKey()),
       onDrop: _onDrop,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final palette = MacosPalette.of(context);
-    final controller = MacosDesktopDragController.instance;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final dropKey = widget.dropKey;
-    final dropHighlighted = dropKey != null && controller.isHovered(dropKey);
-    final dropAccent = widget.dropColor ?? palette.accent;
+    final dropHighlighted = dropKey != null && MacosDesktopDragController.instance.isHovered(dropKey);
+
+    final blueIcon = isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
     final bgColor = dropHighlighted
-        ? dropAccent.withValues(alpha: 0.18)
+        ? blueIcon.withValues(alpha: 0.2)
         : widget.selected
-            ? palette.selectedBg
+            ? (isDark ? const Color(0xFF48484D) : const Color(0xFFE4E4E8))
             : _hovered
-                ? palette.controlHover
+                ? (isDark ? const Color(0x12FFFFFF) : const Color(0x0A000000))
                 : Colors.transparent;
 
-    final key = dropKey != null ? (widget.zoneKeys?.putIfAbsent(dropKey, () => GlobalKey()) ?? widget.zoneKeys?[dropKey]) : null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 0.5),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            key: dropKey != null ? widget.zoneKeys?.putIfAbsent(dropKey, () => GlobalKey()) : null,
+            duration: const Duration(milliseconds: 80),
+            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(6),
+              border: dropHighlighted ? Border.all(color: blueIcon, width: 1.5) : null,
+            ),
+            child: Row(
+              children: [
+                Icon(widget.icon, size: 16, color: blueIcon),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
+                      color: isDark ? const Color(0xFFF5F5F7) : const Color(0xFF1D1D1F),
+                    ),
+                  ),
+                ),
+                if (dropHighlighted)
+                  Text('移入', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: blueIcon))
+                else if (widget.count != null)
+                  Text(
+                    '${widget.count}',
+                    style: TextStyle(fontSize: 11.5, color: isDark ? const Color(0xFF98989D) : const Color(0xFF86868B)),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ApplePhotosAlbumRow extends StatefulWidget {
+  final String dropKey;
+  final Map<String, GlobalKey> zoneKeys;
+  final String label;
+  final AvesEntry? coverEntry;
+  final int depth;
+  final bool hasChildren;
+  final bool expanded;
+  final bool selected;
+  final VoidCallback? onToggleExpand;
+  final VoidCallback onTap;
+  final void Function(TapUpDetails) onSecondaryTapUp;
+
+  const _ApplePhotosAlbumRow({
+    required this.dropKey,
+    required this.zoneKeys,
+    required this.label,
+    required this.coverEntry,
+    required this.depth,
+    required this.hasChildren,
+    required this.expanded,
+    required this.selected,
+    required this.onToggleExpand,
+    required this.onTap,
+    required this.onSecondaryTapUp,
+  });
+
+  @override
+  State<_ApplePhotosAlbumRow> createState() => _ApplePhotosAlbumRowState();
+}
+
+class _ApplePhotosAlbumRowState extends State<_ApplePhotosAlbumRow> {
+  bool _hovered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _registerDrop();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ApplePhotosAlbumRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dropKey != widget.dropKey) {
+      MacosDesktopDragController.instance.unregisterDropTarget(oldWidget.dropKey);
+      _registerDrop();
+    }
+  }
+
+  @override
+  void dispose() {
+    MacosDesktopDragController.instance.unregisterDropTarget(widget.dropKey);
+    super.dispose();
+  }
+
+  void _registerDrop() {
+    final gk = widget.zoneKeys.putIfAbsent(widget.dropKey, () => GlobalKey());
+    MacosDesktopDragController.instance.registerDropTarget(
+      code: widget.dropKey,
+      key: gk,
+      onDrop: _onDrop,
+    );
+  }
+
+  Future<void> _onDrop(List<AvesEntry> entries, bool copy) async {
+    final st = context.findAncestorStateOfType<_DesktopSidebarState>();
+    if (st == null) return;
+    final albumPath = widget.dropKey.substring('album:'.length);
+    await st._handleDropToAlbum(albumPath, entries, copy: copy);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final blueIcon = isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+    final dropHighlighted = MacosDesktopDragController.instance.isHovered(widget.dropKey);
+    final bgColor = dropHighlighted
+        ? blueIcon.withValues(alpha: 0.2)
+        : widget.selected
+            ? (isDark ? const Color(0xFF48484D) : const Color(0xFFE4E4E8))
+            : _hovered
+                ? (isDark ? const Color(0x12FFFFFF) : const Color(0x0A000000))
+                : Colors.transparent;
+
+    final leftIndent = 8.0 + widget.depth * 18.0;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 0.5),
@@ -723,27 +800,39 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
           onTap: widget.onTap,
           onSecondaryTapUp: widget.onSecondaryTapUp,
           child: AnimatedContainer(
-            key: key,
+            key: widget.zoneKeys[widget.dropKey],
             duration: const Duration(milliseconds: 80),
-            height: 28,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            height: 34,
+            padding: EdgeInsets.only(left: leftIndent, right: 9),
             decoration: BoxDecoration(
               color: bgColor,
               borderRadius: BorderRadius.circular(6),
-              border: dropHighlighted ? Border.all(color: dropAccent, width: 1.5) : null,
+              border: dropHighlighted ? Border.all(color: blueIcon, width: 1.5) : null,
             ),
             child: Row(
               children: [
-                Icon(
-                  widget.icon,
-                  size: 15,
-                  color: dropHighlighted
-                      ? dropAccent
-                      : widget.selected
-                          ? palette.accent
-                          : (widget.iconColor ?? palette.secondaryText),
+                // 28x28 album cover thumbnail (Apple Photos style)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(5),
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: widget.coverEntry != null
+                        ? ThumbnailImage(
+                            entry: widget.coverEntry!,
+                            extent: 28,
+                            devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                            isMosaic: false,
+                            fit: BoxFit.cover,
+                            showLoadingBackground: true,
+                          )
+                        : Container(
+                            color: blueIcon.withValues(alpha: 0.14),
+                            child: Icon(Icons.folder_outlined, size: 16, color: blueIcon),
+                          ),
+                  ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 9),
                 Expanded(
                   child: Text(
                     widget.label,
@@ -751,34 +840,24 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12.5,
-                      fontWeight: widget.selected || dropHighlighted ? FontWeight.w600 : FontWeight.w400,
-                      color: dropHighlighted
-                          ? dropAccent
-                          : widget.selected
-                              ? palette.selectedFg
-                              : palette.primaryText,
+                      fontWeight: FontWeight.w400,
+                      color: isDark ? const Color(0xFFF5F5F7) : const Color(0xFF1D1D1F),
                     ),
                   ),
                 ),
                 if (dropHighlighted)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: dropAccent,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      controller.isCopyMode ? '复制' : '移入',
-                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.white),
-                    ),
-                  )
-                else if (widget.count != null)
-                  Text(
-                    '${widget.count}',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: widget.selected ? palette.selectedFg : palette.secondaryText,
+                  Text('移入', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: blueIcon))
+                else if (widget.hasChildren)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onToggleExpand,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        widget.expanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_right_rounded,
+                        size: 14,
+                        color: isDark ? const Color(0xFF98989D) : const Color(0xFF86868B),
+                      ),
                     ),
                   ),
               ],

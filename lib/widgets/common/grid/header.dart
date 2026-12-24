@@ -25,8 +25,10 @@ class const SectionHeader<T>({
   static const widgetSpanAlignmentMargin = EdgeInsetsDirectional.only(bottom: 4);
   static final leadingMargin = const EdgeInsetsDirectional.only(end: 8) + widgetSpanAlignmentMargin;
   static final trailingMargin = const EdgeInsetsDirectional.only(start: 8) + widgetSpanAlignmentMargin;
-  static const margin = EdgeInsets.symmetric(vertical: 0, horizontal: 8);
-  static const padding = EdgeInsets.symmetric(vertical: 16, horizontal: 8);
+  static EdgeInsets get margin => Platform.isMacOS ? const EdgeInsets.symmetric(vertical: 0, horizontal: 8) : const EdgeInsets.symmetric(vertical: 0, horizontal: 8);
+  static EdgeInsets get padding => Platform.isMacOS
+      ? const EdgeInsets.only(left: 6, right: 8, top: 22, bottom: 10)
+      : const EdgeInsets.symmetric(vertical: 16, horizontal: 8);
   static const widgetSpanAlignment = PlaceholderAlignment.middle;
 
   @override
@@ -55,6 +57,7 @@ class const SectionHeader<T>({
         child: Text.rich(
           TextSpan(
             children: [
+              if (!Platform.isMacOS || leading != null || context.watch<Selection<T>>().isSelecting)
               WidgetSpan(
                 alignment: widgetSpanAlignment,
                 child: Theme(
@@ -137,7 +140,18 @@ class const SectionHeader<T>({
     final textScaler = MediaQuery.textScalerOf(context);
     final leadingFontSize = leadingSize.height;
     final textScaleFactor = textScaler.scale(leadingFontSize) / leadingFontSize;
-    final maxContentWidth = maxWidth - (SectionHeader.padding.horizontal + SectionHeader.margin.horizontal);
+    final maxContentWidth = maxWidth - (SectionHeader.padding.horizontal + SectionHeader.margin.horizontal * 2 + 8);
+
+    if (Platform.isMacOS) {
+      final p = RenderParagraph(
+        TextSpan(text: title, style: _headerTextStyle(context)),
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      )..layout(BoxConstraints(maxWidth: maxContentWidth), parentUsesSize: true);
+      final h = p.getMaxIntrinsicHeight(maxContentWidth);
+      p.dispose();
+      return h;
+    }
 
     final paragraph = RenderParagraph(
       TextSpan(
@@ -171,10 +185,10 @@ class const SectionHeader<T>({
     final defaultTextHeight = DefaultTextStyle.of(context).style.height;
     if (Platform.isMacOS) {
       return TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.2,
-        height: defaultTextHeight,
+        fontSize: 24,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.3,
+        height: 1.2,
       );
     }
     return AStyles.sectionTitleStyle(context.knownLocale).copyWith(height: defaultTextHeight);

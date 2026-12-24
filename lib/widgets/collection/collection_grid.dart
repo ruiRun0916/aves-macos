@@ -74,9 +74,9 @@ class const CollectionGrid({
     if (Platform.isMacOS) {
       switch (layout) {
         case .mosaic:
-          return 5;
+          return 2;
         case .grid:
-          return 4;
+          return 2;
         case .list:
         case .calendar:
           return 2;
@@ -130,7 +130,7 @@ class _CollectionGridState extends State<CollectionGrid> {
         extentMin: CollectionGrid.extentMin,
         extentMax: CollectionGrid.extentMax,
         spacing: spacing,
-        horizontalPadding: Platform.isMacOS ? 10 : 2,
+        horizontalPadding: Platform.isMacOS ? 0 : 2,
       );
     }
 

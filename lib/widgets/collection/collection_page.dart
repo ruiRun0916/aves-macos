@@ -101,7 +101,7 @@ class _CollectionPageState extends State<CollectionPage> {
   final StreamController<DraggableScrollbarEvent> _draggableScrollBarEventStreamController = StreamController.broadcast();
   int _desktopFocusIndex = -1;
   static const String _sidebarWidthPrefKey = 'aves_macos_sidebar_width';
-  static const double _defaultSidebarWidth = 236.0;
+  static const double _defaultSidebarWidth = 232.0;
   static double _cachedSidebarWidth = _defaultSidebarWidth;
   double _sidebarWidth = _cachedSidebarWidth;
   static bool _cachedShowInspector = false;
