@@ -11,11 +11,15 @@ import 'package:aves/model/selection.dart';
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/model/source/collection_lens.dart';
 import 'package:aves/model/source/collection_source.dart';
+import 'package:aves/services/common/services.dart';
+import 'package:aves/services/macos/macos_folder_manager.dart';
 import 'package:aves/theme/durations.dart';
 import 'package:aves/view/view.dart';
 import 'package:aves/widgets/collection/collection_grid.dart';
 import 'package:aves/widgets/collection/entry_set_action_delegate.dart';
 import 'package:aves/widgets/collection/selection_bar.dart';
+import 'package:aves/widgets/desktop/desktop_sidebar.dart';
+import 'package:aves/widgets/desktop/desktop_top_bar.dart';
 import 'package:aves/widgets/common/bars/bottom_bar/bottom_bar.dart';
 import 'package:aves/widgets/common/bars/bottom_bar/common.dart';
 import 'package:aves/widgets/common/basic/draggable_scrollbar/notifications.dart';
@@ -109,14 +113,25 @@ class _CollectionPageState extends State<CollectionPage> {
         }
       }),
     );
+    if (Platform.isMacOS) {
+      MacosFolderManager.instance.addListener(_onMacosFoldersChanged);
+      MacosFolderManager.instance.init();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<PageRoutingInfo>().setCurrentCollection(_collection);
       _checkInitHighlight();
     });
   }
 
+  void _onMacosFoldersChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    if (Platform.isMacOS) {
+      MacosFolderManager.instance.removeListener(_onMacosFoldersChanged);
+    }
     _subscriptions
       ..forEach((sub) => sub.cancel())
       ..clear();
@@ -143,11 +158,20 @@ class _CollectionPageState extends State<CollectionPage> {
   }
 
   bool _isDesktopWide(BuildContext context) {
-    return Platform.isMacOS && MediaQuery.sizeOf(context).width >= 880;
+    return Platform.isMacOS;
+  }
+
+  Future<void> _reloadForMacosFolders() async {
+    await localMediaDb.clearEntries();
+    widget.source.clearEntries();
+    await widget.source.init(scope: CollectionSource.fullScope);
+    if (mounted) setState(() {});
   }
 
   Widget _buildDesktopPage(BuildContext context) {
     final canNavigate = context.select<ValueNotifier<AppMode>, bool>((v) => v.value.canNavigate);
+    final hasFolders = MacosFolderManager.instance.hasFolders;
+
     final page = NotificationListener<DraggableScrollbarNotification>(
       onNotification: (notification) {
         _draggableScrollBarEventStreamController.add(notification.event);
@@ -157,16 +181,28 @@ class _CollectionPageState extends State<CollectionPage> {
         body: Row(
           children: [
             if (canNavigate) ...[
-              AppDrawer(
-                currentCollection: _collection,
-                isInline: true,
+              DesktopSidebar(
+                collection: _collection,
+                onFoldersChanged: _reloadForMacosFolders,
               ),
               const VerticalDivider(width: 1, thickness: 1),
             ],
-            Expanded(child: _buildBody(context)),
+            Expanded(
+              child: Column(
+                children: [
+                  DesktopTopBar(
+                    collection: _collection,
+                    onFoldersChanged: _reloadForMacosFolders,
+                    onRefresh: () => widget.source.init(scope: CollectionSource.fullScope),
+                  ),
+                  Expanded(
+                    child: hasFolders ? _buildBody(context) : _buildChooseFolderPrompt(context),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
-        floatingActionButton: _buildFab(context),
         bottomNavigationBar: BottomBarCommon.showBottomSelectionBar<AvesEntry>(context)
             ? AppBottomBar.pinned(
                 content: CollectionSelectionBarContent(
@@ -191,6 +227,11 @@ class _CollectionPageState extends State<CollectionPage> {
           final selection = context.read<Selection<AvesEntry>>();
           if (selection.isSelecting) selection.browse();
         },
+        const SingleActivator(LogicalKeyboardKey.keyO, meta: true): () async {
+          if (await MacosFolderManager.instance.chooseSingleFolder()) {
+            await _reloadForMacosFolders();
+          }
+        },
         const SingleActivator(LogicalKeyboardKey.keyR, meta: true): () => widget.source.init(scope: CollectionSource.fullScope),
         const SingleActivator(LogicalKeyboardKey.equal, meta: true): () => _adjustDesktopTileExtent(24),
         const SingleActivator(LogicalKeyboardKey.minus, meta: true): () => _adjustDesktopTileExtent(-24),
@@ -198,6 +239,59 @@ class _CollectionPageState extends State<CollectionPage> {
       child: Focus(
         autofocus: true,
         child: page,
+      ),
+    );
+  }
+
+  Widget _buildChooseFolderPrompt(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Container(
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: cs.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.folder_special_rounded, size: 32, color: cs.primary),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '选择要管理的图片文件夹',
+                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Aves 只会扫描并显示你指定的文件夹里的图片，\n不会混入桌面或下载目录里的其他无关文件。',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.5),
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: () async {
+                  if (await MacosFolderManager.instance.chooseSingleFolder()) {
+                    await _reloadForMacosFolders();
+                  }
+                },
+                icon: const Icon(Icons.folder_open_rounded, size: 18),
+                label: const Text('选择图片文件夹 (⌘O)'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

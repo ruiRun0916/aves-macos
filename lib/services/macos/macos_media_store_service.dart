@@ -4,30 +4,30 @@ import 'dart:io';
 import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/entry/extensions/keys.dart';
 import 'package:aves/model/entry/origins.dart';
+import 'package:aves/services/macos/macos_folder_manager.dart';
 import 'package:aves/services/macos/macos_image_header.dart';
 import 'package:aves/services/media/media_store_service.dart';
 import 'package:path/path.dart' as p;
 
 class MacosMediaStoreService implements MediaStoreService {
-  static List<String> defaultScanRoots() {
-    final home = Platform.environment['HOME'];
-    if (home == null || home.isEmpty) return [];
-    final candidates = [
-      p.join(home, 'Pictures'),
-      p.join(home, 'Downloads'),
-      p.join(home, 'Desktop'),
-    ];
-    return candidates.where((dir) => Directory(dir).existsSync()).toList();
-  }
-
   @override
   Future<List<int>> checkObsoleteContentIds(List<int?> knownContentIds) async => [];
 
   @override
   Future<List<int>> checkObsoletePaths(Map<int?, String?> knownPathById) async {
+    await MacosFolderManager.instance.init();
+    final allowedRoots = MacosFolderManager.instance.folders;
     final obsolete = <int>[];
+
     knownPathById.forEach((id, path) {
-      if (id != null && (path == null || !File(path).existsSync())) {
+      if (id == null) return;
+      if (path == null || !File(path).existsSync()) {
+        obsolete.add(id);
+        return;
+      }
+      // Also prune any previously cached entry outside the user's currently selected folders!
+      final insideAllowed = allowedRoots.any((root) => path == root || path.startsWith('$root/'));
+      if (!insideAllowed) {
         obsolete.add(id);
       }
     });
@@ -42,7 +42,10 @@ class MacosMediaStoreService implements MediaStoreService {
 
   @override
   Stream<AvesEntry> getEntries(Map<int?, int?> knownEntries, {String? directory}) async* {
-    final roots = directory != null ? [directory] : defaultScanRoots();
+    await MacosFolderManager.instance.init();
+    final roots = directory != null ? [directory] : MacosFolderManager.instance.folders;
+    if (roots.isEmpty) return;
+
     final visited = <String>{};
 
     for (final rootPath in roots) {
@@ -60,7 +63,6 @@ class MacosMediaStoreService implements MediaStoreService {
         if (entity is! File) continue;
         final filePath = entity.path;
 
-        // Skip hidden files, macOS package bundles (.app, .photoslibrary), and node_modules/.git
         final segments = p.split(filePath);
         if (segments.any((s) => s.startsWith('.') || s.endsWith('.photoslibrary') || s.endsWith('.app') || s == 'node_modules')) {
           continue;

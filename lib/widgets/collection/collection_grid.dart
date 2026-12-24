@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:aves/app_mode.dart';
 import 'package:aves/locale/calendar/calendar_utils.dart';
@@ -355,11 +356,13 @@ class _CollectionSectionedContentState extends State<_CollectionSectionedContent
       child: _CollectionScrollView(
         scrollableKey: _scrollableKey,
         collection: collection,
-        appBar: CollectionAppBar(
-          appBarHeightNotifier: _appBarHeightNotifier,
-          scrollController: scrollController,
-          collection: collection,
-        ),
+        appBar: Platform.isMacOS
+            ? const SliverToBoxAdapter(child: SizedBox(height: 6))
+            : CollectionAppBar(
+                appBarHeightNotifier: _appBarHeightNotifier,
+                scrollController: scrollController,
+                collection: collection,
+              ),
         appBarHeightNotifier: _appBarHeightNotifier,
         isScrollingNotifier: widget.isScrollingNotifier,
         scrollController: scrollController,
