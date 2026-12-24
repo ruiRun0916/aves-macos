@@ -4,9 +4,7 @@ import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/favourites.dart';
 import 'package:aves/model/filters/covered/stored_album.dart';
 import 'package:aves/model/filters/favourite.dart';
-import 'package:aves/model/filters/filters.dart';
 import 'package:aves/model/filters/mime.dart';
-import 'package:aves/model/filters/query.dart';
 import 'package:aves/model/filters/recent.dart';
 import 'package:aves/model/filters/trash.dart';
 import 'package:aves/model/filters/type.dart';
@@ -23,12 +21,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
-/// Unified 52pt Apple macOS 26 Photos toolbar:
-/// - Smoothly animated left inset when sidebar collapses/expands
-/// - Circular glass Back/Forward buttons + 2-line Apple Photos title stack (title + count subtitle)
-/// - Floating glass capsules: smooth Zoom Slider (animated on click/step, silky live drag),
-///   Layout + Sort/Group + More, contextual Photo Actions (Info / Favorite / Rotate / Move / Trash),
-///   and expandable Search Pill (⌘F)
+/// Unified 58pt Apple macOS 26 Photos toolbar calibrated directly to native Photos proportions:
+/// - 36pt circular glass Back/Forward buttons + crisp 15.5pt/12pt two-line title stack
+/// - 38pt floating glass capsules with generous 20–21pt icons:
+///   Zoom Slider (animated on click/step, smooth live drag), Layout/Sort/More,
+///   Contextual Photo Actions (Info / Favorite / Rotate / Move / Trash), and 38pt Search Pill
 class DesktopTopBar extends StatefulWidget {
   final CollectionLens collection;
   final Future<void> Function() onFoldersChanged;
@@ -116,7 +113,7 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
 
   Future<void> _showSortMenu(BuildContext context) async {
     final box = _sortButtonKey.currentContext?.findRenderObject() as RenderBox?;
-    final pos = box != null ? box.localToGlobal(Offset(0, box.size.height + 6)) : const Offset(500, 58);
+    final pos = box != null ? box.localToGlobal(Offset(0, box.size.height + 6)) : const Offset(500, 64);
 
     final filters = widget.collection.visibleFilters;
     final currentSort = settings.getEffectiveCollectionSortFactor(filters);
@@ -126,7 +123,7 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
     final chosen = await showMacosContextMenu<String>(
       context: context,
       position: pos,
-      minWidth: 200,
+      minWidth: 214,
       items: [
         const MacosMenuHeader('排序方式'),
         MacosMenuItem(value: 'sort:${SortFactor.date.name}', label: '按日期', checked: currentSort == SortFactor.date),
@@ -164,13 +161,13 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
 
   Future<void> _showMoreMenu(BuildContext context) async {
     final box = _moreButtonKey.currentContext?.findRenderObject() as RenderBox?;
-    final pos = box != null ? box.localToGlobal(Offset(0, box.size.height + 6)) : const Offset(560, 58);
+    final pos = box != null ? box.localToGlobal(Offset(0, box.size.height + 6)) : const Offset(560, 64);
     final selection = context.read<Selection<AvesEntry>>();
 
     final chosen = await showMacosContextMenu<String>(
       context: context,
       position: pos,
-      minWidth: 215,
+      minWidth: 222,
       items: [
         const MacosMenuItem(value: 'select_all', label: '全选当前照片', icon: Icons.select_all_rounded, shortcut: '⌘A'),
         if (selection.selectedItemCount > 0)
@@ -248,39 +245,39 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
         return AnimatedPadding(
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeOutCubic,
-          padding: EdgeInsets.only(left: widget.sidebarCollapsed ? 118 : 14, right: 14),
+          padding: EdgeInsets.only(left: widget.sidebarCollapsed ? 130 : 16, right: 16),
           child: Container(
-            height: 52,
+            height: 58,
             decoration: BoxDecoration(
               color: palette.canvasBg,
               border: Border(bottom: BorderSide(color: palette.divider, width: 0.6)),
             ),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final compact = constraints.maxWidth < 760;
-                final ultraCompact = constraints.maxWidth < 600;
+                final compact = constraints.maxWidth < 940;
+                final ultraCompact = constraints.maxWidth < 730;
                 return Row(
                   children: [
-                    // ---- Back / Forward history buttons ----
+                    // ---- Back / Forward history circles (36pt matching native macOS 26 Photos) ----
                     if (widget.canGoBack || widget.canGoForward) ...[
                       MacosGlassCircleButton(
                         icon: Icons.chevron_left_rounded,
                         tooltip: '返回 (⌘[)',
-                        size: 28,
-                        iconSize: 18,
+                        size: 36,
+                        iconSize: 23,
                         onPressed: widget.canGoBack ? widget.onGoBack : null,
                       ),
                       if (widget.canGoForward) ...[
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 6),
                         MacosGlassCircleButton(
                           icon: Icons.chevron_right_rounded,
                           tooltip: '前进 (⌘])',
-                          size: 28,
-                          iconSize: 18,
+                          size: 36,
+                          iconSize: 23,
                           onPressed: widget.onGoForward,
                         ),
                       ],
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                     ],
 
                     // ---- Two-line Apple Photos title stack (draggable window titlebar area) ----
@@ -297,20 +294,20 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 14,
+                                  fontSize: 15.5,
                                   fontWeight: FontWeight.w600,
                                   color: palette.primaryText,
-                                  height: 1.15,
-                                  letterSpacing: -0.1,
+                                  height: 1.18,
+                                  letterSpacing: -0.15,
                                 ),
                               ),
-                              const SizedBox(height: 1),
+                              const SizedBox(height: 1.5),
                               Text(
                                 subtitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w400,
                                   fontFeatures: const [FontFeature.tabularFigures()],
                                   color: hasSelection ? palette.accent : palette.secondaryText,
@@ -323,18 +320,18 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                       ),
                     ),
 
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
 
-                    // ---- Zoom Slider Capsule (smooth animated steps on icon tap, live drag on slider) ----
+                    // ---- Zoom Slider Capsule (38pt height matching native Photos) ----
                     if (!ultraCompact) ...[
                       MacosGlassCapsule(
-                        height: 32,
+                        height: 38,
                         children: [
                           _CapsuleIconBtn(
                             icon: Icons.photo_size_select_small_rounded,
                             tooltip: '缩小缩略图 (⌘-)',
-                            width: 28,
-                            iconSize: 14.5,
+                            width: 34,
+                            iconSize: 18.5,
                             iconColor: palette.secondaryText,
                             onTap: widget.onZoomOutStep ??
                                 () => settings.setTileExtent(
@@ -343,16 +340,16 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                                     ),
                           ),
                           SizedBox(
-                            width: compact ? 76 : 112,
-                            height: 32,
+                            width: compact ? 84 : 124,
+                            height: 38,
                             child: SliderTheme(
                               data: SliderTheme.of(context).copyWith(
-                                trackHeight: 3,
+                                trackHeight: 3.5,
                                 activeTrackColor: palette.accent,
                                 inactiveTrackColor: palette.controlFill,
                                 thumbColor: Colors.white,
-                                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5, elevation: 1.5),
-                                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5, elevation: 1.8),
+                                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
                                 overlayColor: palette.accent.withValues(alpha: 0.14),
                               ),
                               child: Slider(
@@ -366,8 +363,8 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                           _CapsuleIconBtn(
                             icon: Icons.photo_size_select_large_rounded,
                             tooltip: '放大缩略图 (⌘+)',
-                            width: 28,
-                            iconSize: 15.5,
+                            width: 34,
+                            iconSize: 19.5,
                             iconColor: palette.secondaryText,
                             onTap: widget.onZoomInStep ??
                                 () => settings.setTileExtent(
@@ -377,12 +374,12 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                           ),
                         ],
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 9),
                     ],
 
-                    // ---- Layout + Sort + More Capsule ----
+                    // ---- Layout + Sort + More Capsule (38pt height, 20pt icons) ----
                     MacosGlassCapsule(
-                      height: 32,
+                      height: 38,
                       children: [
                         _CapsuleSegBtn(
                           icon: Icons.view_quilt_outlined,
@@ -407,26 +404,32 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                           globalKey: _sortButtonKey,
                           icon: Icons.sort_rounded,
                           tooltip: '排序与分组',
+                          width: 38,
+                          iconSize: 21,
                           onTap: () => _showSortMenu(context),
                         ),
                         _CapsuleIconBtn(
                           globalKey: _moreButtonKey,
                           icon: Icons.more_horiz_rounded,
                           tooltip: '更多操作',
+                          width: 38,
+                          iconSize: 21,
                           onTap: () => _showMoreMenu(context),
                         ),
                       ],
                     ),
 
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 9),
 
-                    // ---- Contextual Photo Actions Capsule (Apple Photos style) ----
+                    // ---- Contextual Photo Actions Capsule (38pt height, 20.5pt icons) ----
                     MacosGlassCapsule(
-                      height: 32,
+                      height: 38,
                       children: [
                         _CapsuleIconBtn(
                           icon: Icons.info_outline_rounded,
                           tooltip: '照片信息 (⌘I)',
+                          width: 38,
+                          iconSize: 20.5,
                           active: widget.showInspector,
                           iconColor: widget.showInspector ? Colors.white : palette.accent,
                           onTap: widget.onToggleInspector,
@@ -434,6 +437,8 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                         _CapsuleIconBtn(
                           icon: allFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                           tooltip: allFav ? '取消收藏 (F)' : '收藏 (F)',
+                          width: 38,
+                          iconSize: 20.5,
                           iconColor: hasSelection ? (allFav ? const Color(0xFFFF3B30) : palette.primaryText) : null,
                           onTap: hasSelection ? () => _toggleSelectedFavourite(context, selectedItems) : null,
                         ),
@@ -441,46 +446,52 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                           _CapsuleIconBtn(
                             icon: Icons.rotate_right_rounded,
                             tooltip: '顺时针旋转 90° (R)',
+                            width: 38,
+                            iconSize: 20.5,
                             onTap: hasSelection ? () => delegate.onActionSelected(context, EntrySetAction.rotateCW) : null,
                           ),
                         if (!compact)
                           _CapsuleIconBtn(
                             icon: Icons.drive_file_move_outlined,
                             tooltip: '移动到相簿',
+                            width: 38,
+                            iconSize: 20.5,
                             onTap: hasSelection ? () => delegate.onActionSelected(context, EntrySetAction.move) : null,
                           ),
                         _CapsuleIconBtn(
                           icon: Icons.delete_outline_rounded,
                           tooltip: '移到废纸篓 (⌘⌫)',
+                          width: 38,
+                          iconSize: 20.5,
                           destructive: true,
                           onTap: hasSelection ? () => delegate.onActionSelected(context, EntrySetAction.delete) : null,
                         ),
                       ],
                     ),
 
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 9),
 
-                    // ---- Search Pill (⌘F) ----
+                    // ---- Search Pill (38pt height matching native macOS 26 Photos) ----
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
                       curve: Curves.easeOutCubic,
                       width: _searchFocused || _searchController.text.isNotEmpty
-                          ? (compact ? 140 : 196)
-                          : (compact ? 96 : 134),
-                      height: 32,
+                          ? (compact ? 148 : 210)
+                          : (compact ? 106 : 150),
+                      height: 38,
                       decoration: BoxDecoration(
                         color: _searchFocused ? palette.glassBg : palette.controlFill.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(19),
                         border: Border.all(
                           color: _searchFocused ? palette.accent.withValues(alpha: 0.65) : palette.glassBorder,
-                          width: _searchFocused ? 1.25 : 0.75,
+                          width: _searchFocused ? 1.4 : 0.85,
                         ),
                       ),
                       child: Row(
                         children: [
                           Padding(
-                            padding: const EdgeInsets.only(left: 10, right: 5),
-                            child: Icon(Icons.search_rounded, size: 15, color: palette.secondaryText),
+                            padding: const EdgeInsets.only(left: 12, right: 6),
+                            child: Icon(Icons.search_rounded, size: 18.5, color: palette.secondaryText),
                           ),
                           Expanded(
                             child: Focus(
@@ -502,13 +513,13 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                                   _applySearch(v);
                                   setState(() {});
                                 },
-                                style: TextStyle(fontSize: 13, color: palette.primaryText),
+                                style: TextStyle(fontSize: 14.5, color: palette.primaryText),
                                 decoration: InputDecoration(
                                   hintText: '搜索',
-                                  hintStyle: TextStyle(fontSize: 13, color: palette.secondaryText),
+                                  hintStyle: TextStyle(fontSize: 14.5, color: palette.secondaryText),
                                   border: InputBorder.none,
                                   isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(vertical: 7),
+                                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
                                 ),
                               ),
                             ),
@@ -522,12 +533,12 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                                 setState(() {});
                               },
                               child: Padding(
-                                padding: const EdgeInsets.only(right: 8, left: 3),
-                                child: Icon(Icons.cancel_rounded, size: 14, color: palette.secondaryText),
+                                padding: const EdgeInsets.only(right: 10, left: 4),
+                                child: Icon(Icons.cancel_rounded, size: 16.5, color: palette.secondaryText),
                               ),
                             )
                           else
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 10),
                         ],
                       ),
                     ),
@@ -543,7 +554,7 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
 }
 
 /// Sleek frosted floating multi-select pill at the bottom center of the gallery,
-/// appearing ONLY when 2 or more photos are selected (replacing the clunky full-width mobile batch bar).
+/// appearing ONLY when 2 or more photos are selected.
 class DesktopMultiSelectBar extends StatelessWidget {
   final CollectionLens collection;
 
@@ -567,16 +578,16 @@ class DesktopMultiSelectBar extends StatelessWidget {
         child: IgnorePointer(
           ignoring: !visible,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(24),
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
               child: Container(
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
                   color: palette.popoverBg,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: palette.popoverBorder, width: 0.8),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: palette.popoverBorder, width: 0.85),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: palette.isDark ? 0.45 : 0.16),
@@ -589,22 +600,22 @@ class DesktopMultiSelectBar extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
                         color: palette.accent,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(13),
                       ),
                       child: Text(
                         '已选 $count 项',
                         style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: Colors.white,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     MacosToolbarButton(
                       icon: Icons.drive_file_move_outlined,
                       label: '移动',
@@ -641,9 +652,9 @@ class DesktopMultiSelectBar extends StatelessWidget {
                       destructive: true,
                       onPressed: () => delegate.onActionSelected(context, EntrySetAction.delete),
                     ),
-                    const SizedBox(width: 2),
+                    const SizedBox(width: 4),
                     const MacosCapsuleDivider(),
-                    const SizedBox(width: 2),
+                    const SizedBox(width: 4),
                     MacosToolbarButton(
                       icon: Icons.close_rounded,
                       tooltip: '取消选择 (Esc)',
@@ -675,8 +686,8 @@ class _CapsuleIconBtn extends StatefulWidget {
     required this.icon,
     required this.tooltip,
     this.onTap,
-    this.width = 32,
-    this.iconSize = 16.5,
+    this.width = 38,
+    this.iconSize = 20.5,
     this.iconColor,
     this.active = false,
     this.destructive = false,
@@ -720,12 +731,12 @@ class _CapsuleIconBtnState extends State<_CapsuleIconBtn> {
           child: AnimatedContainer(
             key: widget.globalKey,
             duration: const Duration(milliseconds: 120),
-            width: widget.active ? widget.width - 4 : widget.width,
-            height: widget.active ? 26 : 32,
-            margin: widget.active ? const EdgeInsets.symmetric(horizontal: 2, vertical: 3) : EdgeInsets.zero,
+            width: widget.active ? widget.width - 6 : widget.width,
+            height: widget.active ? 30 : 38,
+            margin: widget.active ? const EdgeInsets.symmetric(horizontal: 3, vertical: 4) : EdgeInsets.zero,
             decoration: BoxDecoration(
               color: bg,
-              borderRadius: widget.active ? BorderRadius.circular(13) : BorderRadius.zero,
+              borderRadius: widget.active ? BorderRadius.circular(15) : BorderRadius.zero,
             ),
             child: Icon(widget.icon, size: widget.iconSize, color: fg),
           ),
@@ -770,20 +781,20 @@ class _CapsuleSegBtnState extends State<_CapsuleSegBtn> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             curve: Curves.easeOutCubic,
-            width: 30,
-            height: 24,
-            margin: const EdgeInsets.symmetric(vertical: 3.5, horizontal: 2),
+            width: 35,
+            height: 29,
+            margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 2.5),
             decoration: BoxDecoration(
               color: widget.selected
                   ? palette.controlFill
                   : _hovered
                       ? palette.controlHover
                       : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(13),
             ),
             child: Icon(
               widget.icon,
-              size: 15.5,
+              size: 19.5,
               color: widget.selected ? palette.accent : palette.primaryText,
             ),
           ),

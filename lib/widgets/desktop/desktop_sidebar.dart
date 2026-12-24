@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:aves/model/entry/entry.dart';
@@ -11,8 +12,10 @@ import 'package:aves/model/filters/trash.dart';
 import 'package:aves/model/filters/type.dart';
 import 'package:aves/model/selection.dart';
 import 'package:aves/model/settings/settings.dart';
+import 'package:aves/model/source/album.dart';
 import 'package:aves/model/source/collection_lens.dart';
 import 'package:aves/model/source/collection_source.dart';
+import 'package:aves/model/source/events.dart';
 import 'package:aves/services/common/image_op_events.dart';
 import 'package:aves/services/common/services.dart';
 import 'package:aves/services/macos/macos_folder_manager.dart';
@@ -25,11 +28,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
-/// Persistent Apple macOS Photos sidebar:
+/// Persistent Apple macOS 26 Photos sidebar:
 /// - Navigates IN-PLACE via [onNavigateFilters] (zero route destruction or flicker)
-/// - Crisp 32pt rows, 13.5pt system typography, blue outline icons, calm neutral selection pill
-/// - Hierarchical album tree with root expanded by default and 22x22 rounded cover thumbnails
-/// - Live drag-and-drop targets for every album, 个人收藏, and 最近删除
+/// - Subfolders are ALWAYS expanded by default (opt-out via static [_manuallyCollapsedFolders]),
+///   so moving/copying/deleting/rescanning NEVER collapses open 2nd-level album trees!
+/// - Subscribes directly to [CollectionSource.eventBus] so counts and covers update instantaneously
+///   without clearing the database or rescanning the entire library.
+/// - Native macOS 26 proportions: 242pt default width, 36pt rows, 14.5pt font, 19.5pt icons, 26x26 covers.
 class DesktopSidebar extends StatefulWidget {
   final double width;
   final bool collapsed;
@@ -40,13 +45,17 @@ class DesktopSidebar extends StatefulWidget {
 
   const DesktopSidebar({
     super.key,
-    this.width = 228.0,
+    this.width = 242.0,
     this.collapsed = false,
     required this.collection,
     required this.onNavigateFilters,
     required this.onFoldersChanged,
     required this.onOpenSettings,
   });
+
+  /// Tracks ONLY folders explicitly collapsed by the user so moving photos or refreshing
+  /// NEVER closes expanded 2nd-level album menus!
+  static final Set<String> _manuallyCollapsedFolders = {};
 
   @override
   State<DesktopSidebar> createState() => _DesktopSidebarState();
@@ -55,12 +64,11 @@ class DesktopSidebar extends StatefulWidget {
 class _DesktopSidebarState extends State<DesktopSidebar> {
   bool _pinnedExpanded = true;
   bool _albumsExpanded = true;
-  final Set<String> _expandedFolders = {};
-  bool _autoExpandedOnce = false;
 
   final MacosFolderManager _folderManager = MacosFolderManager.instance;
   final Map<String, GlobalKey> _zoneKeys = {};
   final GlobalKey _sidebarRootKey = GlobalKey();
+  final List<StreamSubscription> _sourceSubscriptions = [];
 
   @override
   void initState() {
@@ -68,6 +76,15 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
     _folderManager.addListener(_onChanged);
     _folderManager.init();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final source = context.read<CollectionSource>();
+      _sourceSubscriptions.addAll([
+        source.eventBus.on<EntryMovedEvent>().listen((_) => _onChanged()),
+        source.eventBus.on<EntryAddedEvent>().listen((_) => _onChanged()),
+        source.eventBus.on<EntryRemovedEvent>().listen((_) => _onChanged()),
+        source.eventBus.on<EntryRefreshedEvent>().listen((_) => _onChanged()),
+        source.eventBus.on<AlbumsChangedEvent>().listen((_) => _onChanged()),
+      ]);
       MacosDesktopDragController.instance.setOnMoveCompleted(_onExternalMoveCompleted);
       MacosDesktopDragController.instance.setOnHoverChanged(_onDropHoverChanged);
       _syncSidebarEdge();
@@ -84,6 +101,10 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
 
   @override
   void dispose() {
+    for (final sub in _sourceSubscriptions) {
+      sub.cancel();
+    }
+    _sourceSubscriptions.clear();
     _folderManager.removeListener(_onChanged);
     MacosDesktopDragController.instance.setOnHoverChanged(() {});
     super.dispose();
@@ -91,14 +112,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
 
   void _syncSidebarEdge() {
     if (!mounted) return;
-    if (widget.collapsed) {
-      MacosDesktopDragController.instance.sidebarRightEdge = 0;
-      return;
-    }
-    final box = _sidebarRootKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box != null && box.hasSize) {
-      MacosDesktopDragController.instance.sidebarRightEdge = box.localToGlobal(Offset(box.size.width, 0)).dx;
-    }
+    MacosDesktopDragController.instance.sidebarRightEdge = widget.collapsed ? 0.0 : widget.width;
   }
 
   void _onDropHoverChanged() {
@@ -143,12 +157,17 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
     }
 
     if (movedOps.isNotEmpty) {
+      // Update source in-place WITHOUT wiping DB or triggering full rescan — keeps
+      // 2nd-level album tree 100% open, scroll position intact, and updates counts instantly!
       await source.updateAfterMove(
         todoEntries: toMove.toSet(),
         moveType: copy ? MoveType.copy : MoveType.move,
         destinationAlbums: {albumPath},
         movedOps: movedOps,
       );
+      source.invalidateAlbumFilterSummary(directories: {albumPath});
+      // Ensure parent folder stays expanded if it somehow was collapsed
+      DesktopSidebar._manuallyCollapsedFolders.remove(p.dirname(albumPath));
       if (selection.isSelecting) selection.browse();
       if (context.mounted) {
         showMacosToast(
@@ -157,7 +176,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
           icon: Icons.drive_file_move_rounded,
         );
       }
-      widget.onFoldersChanged();
+      if (mounted) setState(() {});
     }
   }
 
@@ -181,6 +200,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       if (context.mounted) {
         showMacosToast(context, '已将 ${deletedUris.length} 张图片移到废纸篓', icon: Icons.delete_outline_rounded);
       }
+      if (mounted) setState(() {});
     }
   }
 
@@ -195,13 +215,6 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
     final Set<String> albumSet = rawAlbums.toSet();
     final Map<String, List<String>> childrenMap = {};
     final List<String> topLevelAlbums = [];
-    if (!_autoExpandedOnce && rawAlbums.isNotEmpty) {
-      _autoExpandedOnce = true;
-      for (final album in rawAlbums) {
-        final hasChild = rawAlbums.any((other) => other != album && p.dirname(other) == album);
-        if (hasChild) _expandedFolders.add(album);
-      }
-    }
     for (final album in rawAlbums) {
       final parent = p.dirname(album);
       if (albumSet.contains(parent)) {
@@ -211,7 +224,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       }
     }
 
-    // Count items per album efficiently for subtle macOS badges
+    // Count items per album efficiently for live badges
     final Map<String, int> albumCounts = {};
     for (final entry in source.visibleEntries) {
       final dir = entry.directory;
@@ -226,9 +239,9 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       color: palette.sidebarBg,
       child: Column(
         children: [
-          // Unified 52pt titlebar region (traffic lights + floating circular toggle button + window drag)
+          // Unified 58pt titlebar region (traffic lights on left, circular sidebar button on right)
           const MacosWindowDragArea(
-            child: SizedBox(height: 52, width: double.infinity),
+            child: SizedBox(height: 58, width: double.infinity),
           ),
 
           Expanded(
@@ -236,9 +249,9 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
               listenable: Listenable.merge([widget.collection, favourites]),
               builder: (context, _) {
                 return ListView(
-                  padding: const EdgeInsets.fromLTRB(9, 2, 9, 12),
+                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 14),
                   children: [
-                    // ---- Top Primary Destinations (Apple Photos style) ----
+                    // ---- Top Primary Destinations ----
                     _SidebarNavRow(
                       icon: Icons.photo_library_outlined,
                       label: '图库',
@@ -253,7 +266,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
                       onTap: () => widget.onNavigateFilters({RecentlyAddedFilter.instance}),
                     ),
 
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
 
                     // ---- 固定 section ----
                     _SectionHeaderRow(
@@ -304,7 +317,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
                           : const SizedBox.shrink(),
                     ),
 
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
 
                     // ---- 相簿 section ----
                     Row(
@@ -320,8 +333,8 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
                           _UtilityIconButton(
                             icon: Icons.add_rounded,
                             tooltip: '新建相簿',
-                            size: 24,
-                            iconSize: 16,
+                            size: 28,
+                            iconSize: 19,
                             onTap: () => _showCreateAlbumDialog(context, parentFolder: folders.first),
                           ),
                       ],
@@ -351,11 +364,11 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
             ),
           ),
 
-          // ---- Bottom Utility Strip (compact 40pt) ----
+          // ---- Bottom Utility Strip (comfortable 46pt) ----
           Container(height: 0.75, color: palette.divider),
           Container(
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -375,7 +388,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
                 ),
                 Selector<Settings, AvesThemeBrightness>(
                   selector: (_, s) => s.themeBrightness,
-                  builder: (_, brightness, __) => _UtilityIconButton(
+                  builder: (_, brightness, _) => _UtilityIconButton(
                     icon: brightness == AvesThemeBrightness.light
                         ? Icons.light_mode_outlined
                         : Icons.dark_mode_outlined,
@@ -410,7 +423,8 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
   }) {
     final children = childrenMap[album] ?? const <String>[];
     final hasChildren = children.isNotEmpty;
-    final isExpanded = _expandedFolders.contains(album);
+    // ALWAYS expanded by default unless explicitly collapsed by the user!
+    final isExpanded = !DesktopSidebar._manuallyCollapsedFolders.contains(album);
     final filter = StoredAlbumFilter(album, source.getStoredAlbumDisplayName(context, album));
     final coverEntry = source.coverEntry(filter);
     final count = albumCounts[album];
@@ -431,9 +445,9 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
           onToggleExpand: hasChildren
               ? () => setState(() {
                     if (isExpanded) {
-                      _expandedFolders.remove(album);
+                      DesktopSidebar._manuallyCollapsedFolders.add(album);
                     } else {
-                      _expandedFolders.add(album);
+                      DesktopSidebar._manuallyCollapsedFolders.remove(album);
                     }
                   })
               : null,
@@ -441,7 +455,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
           onSecondaryTapUp: (details) => _showAlbumContextMenu(context, album, details.globalPosition),
         ),
         AnimatedSize(
-          duration: const Duration(milliseconds: 210),
+          duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: (hasChildren && isExpanded)
@@ -497,7 +511,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> {
       await Directory(newPath).create(recursive: true);
       if (context.mounted) {
         context.read<CollectionSource>().createStoredAlbum(newPath);
-        _expandedFolders.add(parentFolder);
+        DesktopSidebar._manuallyCollapsedFolders.remove(parentFolder);
         showMacosToast(context, '已创建相簿「$name」', icon: Icons.create_new_folder_rounded);
       }
       setState(() {});
@@ -582,24 +596,24 @@ class _SectionHeaderRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onToggle,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(9, 4, 4, 4),
+          padding: const EdgeInsets.fromLTRB(10, 4, 4, 5),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 title,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   color: palette.secondaryText,
                   letterSpacing: 0.1,
                 ),
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 3),
               Icon(
                 expanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_right_rounded,
-                size: 14,
-                color: palette.secondaryText.withValues(alpha: 0.75),
+                size: 16,
+                color: palette.secondaryText.withValues(alpha: 0.78),
               ),
             ],
           ),
@@ -620,8 +634,8 @@ class _UtilityIconButton extends StatefulWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.size = 28,
-    this.iconSize = 16.5,
+    this.size = 34,
+    this.iconSize = 19.5,
   });
 
   @override
@@ -649,7 +663,7 @@ class _UtilityIconButtonState extends State<_UtilityIconButton> {
             height: widget.size,
             decoration: BoxDecoration(
               color: _hovered ? palette.controlHover : Colors.transparent,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(7),
             ),
             child: Icon(
               widget.icon,
@@ -738,7 +752,7 @@ class _SidebarNavRowState extends State<_SidebarNavRow> {
                 : Colors.transparent;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 0.5),
+      padding: const EdgeInsets.symmetric(vertical: 1),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -750,24 +764,24 @@ class _SidebarNavRowState extends State<_SidebarNavRow> {
             key: dropKey != null ? widget.zoneKeys?.putIfAbsent(dropKey, () => GlobalKey()) : null,
             duration: const Duration(milliseconds: 110),
             curve: Curves.easeOutCubic,
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 9),
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: bgColor,
-              borderRadius: BorderRadius.circular(7),
-              border: dropHighlighted ? Border.all(color: palette.accent, width: 1.5) : null,
+              borderRadius: BorderRadius.circular(8),
+              border: dropHighlighted ? Border.all(color: palette.accent, width: 1.6) : null,
             ),
             child: Row(
               children: [
-                Icon(widget.icon, size: 17, color: palette.accent),
-                const SizedBox(width: 9),
+                Icon(widget.icon, size: 19.5, color: palette.accent),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     widget.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 14.5,
                       fontWeight: widget.selected ? FontWeight.w500 : FontWeight.w400,
                       color: palette.primaryText,
                     ),
@@ -776,13 +790,13 @@ class _SidebarNavRowState extends State<_SidebarNavRow> {
                 if (dropHighlighted)
                   Text(
                     '移入',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: palette.accent),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.accent),
                   )
                 else if (widget.count != null)
                   Text(
                     '${widget.count}',
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       fontFeatures: const [FontFeature.tabularFigures()],
                       color: palette.secondaryText,
                     ),
@@ -883,10 +897,10 @@ class _SidebarAlbumRowState extends State<_SidebarAlbumRow> {
                 ? palette.controlHover
                 : Colors.transparent;
 
-    final indent = 7.0 + widget.depth * 14.0;
+    final indent = 8.0 + widget.depth * 16.0;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 0.5),
+      padding: const EdgeInsets.symmetric(vertical: 1),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
@@ -899,12 +913,12 @@ class _SidebarAlbumRowState extends State<_SidebarAlbumRow> {
             key: widget.zoneKeys.putIfAbsent(widget.dropKey, () => GlobalKey()),
             duration: const Duration(milliseconds: 110),
             curve: Curves.easeOutCubic,
-            height: 32,
-            padding: EdgeInsets.only(left: indent, right: 8),
+            height: 36,
+            padding: EdgeInsets.only(left: indent, right: 10),
             decoration: BoxDecoration(
               color: bgColor,
-              borderRadius: BorderRadius.circular(7),
-              border: dropHighlighted ? Border.all(color: palette.accent, width: 1.5) : null,
+              borderRadius: BorderRadius.circular(8),
+              border: dropHighlighted ? Border.all(color: palette.accent, width: 1.6) : null,
             ),
             child: Row(
               children: [
@@ -913,11 +927,11 @@ class _SidebarAlbumRowState extends State<_SidebarAlbumRow> {
                     behavior: HitTestBehavior.opaque,
                     onTap: widget.onToggleExpand,
                     child: SizedBox(
-                      width: 15,
-                      height: 24,
+                      width: 18,
+                      height: 28,
                       child: Icon(
                         widget.expanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_right_rounded,
-                        size: 14,
+                        size: 17,
                         color: palette.secondaryText,
                       ),
                     ),
@@ -925,16 +939,16 @@ class _SidebarAlbumRowState extends State<_SidebarAlbumRow> {
                 else
                   const SizedBox(width: 4),
                 const SizedBox(width: 2),
-                // Real rounded-square album cover thumbnail (22x22)
+                // Real rounded-square album cover thumbnail (26x26 matching macOS Photos)
                 if (widget.coverEntry != null)
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(4.5),
+                    borderRadius: BorderRadius.circular(5.5),
                     child: SizedBox(
-                      width: 22,
-                      height: 22,
+                      width: 26,
+                      height: 26,
                       child: ThumbnailImage(
                         entry: widget.coverEntry!,
-                        extent: 44,
+                        extent: 52,
                         devicePixelRatio: 2,
                         isMosaic: false,
                         fit: BoxFit.cover,
@@ -942,15 +956,15 @@ class _SidebarAlbumRowState extends State<_SidebarAlbumRow> {
                     ),
                   )
                 else
-                  Icon(Icons.folder_outlined, size: 17, color: palette.accent),
-                const SizedBox(width: 8),
+                  Icon(Icons.folder_outlined, size: 19.5, color: palette.accent),
+                const SizedBox(width: 9),
                 Expanded(
                   child: Text(
                     widget.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 14.5,
                       fontWeight: widget.selected ? FontWeight.w500 : FontWeight.w400,
                       color: palette.primaryText,
                     ),
@@ -958,21 +972,21 @@ class _SidebarAlbumRowState extends State<_SidebarAlbumRow> {
                 ),
                 if (dropHighlighted)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
                     decoration: BoxDecoration(
                       color: isCopy ? const Color(0xFF34C759) : palette.accent,
                       borderRadius: BorderRadius.circular(9),
                     ),
                     child: Text(
                       isCopy ? '+ 复制' : '移入',
-                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white),
                     ),
                   )
                 else if (widget.count != null && widget.count! > 0)
                   Text(
                     '${widget.count}',
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       fontFeatures: const [FontFeature.tabularFigures()],
                       color: palette.secondaryText,
                     ),

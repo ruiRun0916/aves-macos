@@ -208,27 +208,27 @@ class MacosToggle extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
-            width: 40,
-            height: 23,
+            width: 44,
+            height: 25,
             padding: const EdgeInsets.all(2),
             decoration: BoxDecoration(
               color: trackColor,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(13),
             ),
             child: AnimatedAlign(
               duration: const Duration(milliseconds: 180),
               curve: Curves.easeOutCubic,
               alignment: value ? Alignment.centerRight : Alignment.centerLeft,
               child: Container(
-                width: 19,
-                height: 19,
+                width: 21,
+                height: 21,
                 decoration: BoxDecoration(
                   color: Colors.white,
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.20),
-                      blurRadius: 2.5,
+                      color: Colors.black.withValues(alpha: 0.22),
+                      blurRadius: 3,
                       offset: const Offset(0, 1),
                     ),
                   ],

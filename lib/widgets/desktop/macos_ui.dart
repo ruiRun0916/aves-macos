@@ -46,9 +46,9 @@ class MacosWindowDragArea extends StatelessWidget {
   }
 }
 
-/// Unified Apple macOS Photos design tokens (light, dark, and pure-black variants).
-/// Proportions follow macOS HIG & `macos_ui`: 52pt titlebar, 32pt glass capsules,
-/// 228pt sidebar, crisp neutral surfaces, and Apple Blue `#007AFF` / `#0A84FF` accent.
+/// Unified Apple macOS 26 Photos design tokens (light, dark, and pure-black variants).
+/// Calibrated pixel-for-pixel against native macOS 26 Photos:
+/// 58pt titlebar, 38pt glass capsules, 36pt circular glass buttons, 242pt sidebar, 36pt rows.
 class MacosPalette {
   final bool isDark;
   final Color accent;
@@ -107,9 +107,9 @@ class MacosPalette {
         destructive: const Color(0xFFFF453A),
         canvasBg: pureBlack ? Colors.black : const Color(0xFF161618),
         sidebarBg: pureBlack ? const Color(0xFF111113) : const Color(0xFF1F1F23),
-        toolbarBg: pureBlack ? const Color(0xE60A0A0C) : const Color(0xEB1A1A1E),
-        glassBg: const Color(0xD92B2B30),
-        glassBorder: const Color(0x26FFFFFF),
+        toolbarBg: pureBlack ? const Color(0xE80A0A0C) : const Color(0xEC1A1A1E),
+        glassBg: const Color(0xDE2B2B30),
+        glassBorder: const Color(0x28FFFFFF),
         controlFill: const Color(0xFF2C2C31),
         controlHover: const Color(0x16FFFFFF),
         selectedBg: const Color(0x2E0A84FF),
@@ -118,7 +118,7 @@ class MacosPalette {
         divider: const Color(0x1EFFFFFF),
         primaryText: const Color(0xFFF5F5F7),
         secondaryText: const Color(0xFF98989D),
-        popoverBg: const Color(0xE828282D),
+        popoverBg: const Color(0xEC28282D),
         popoverBorder: const Color(0x2BFFFFFF),
         segmentTrack: const Color(0xFF2A2A2F),
         segmentThumb: const Color(0xFF4A4A50),
@@ -131,9 +131,9 @@ class MacosPalette {
       destructive: Color(0xFFFF3B30),
       canvasBg: Color(0xFFFFFFFF),
       sidebarBg: Color(0xFFF5F5F7),
-      toolbarBg: Color(0xF0FFFFFF),
-      glassBg: Color(0xECFFFFFF),
-      glassBorder: Color(0x1C000000),
+      toolbarBg: Color(0xF2FFFFFF),
+      glassBg: Color(0xF2FFFFFF),
+      glassBorder: Color(0x1D000000),
       controlFill: Color(0xFFEBEBF0),
       controlHover: Color(0x0D000000),
       selectedBg: Color(0x1E007AFF),
@@ -142,16 +142,16 @@ class MacosPalette {
       divider: Color(0x17000000),
       primaryText: Color(0xFF1D1D1F),
       secondaryText: Color(0xFF86868B),
-      popoverBg: Color(0xEEFAFAFC),
+      popoverBg: Color(0xF2FAFAFC),
       popoverBorder: Color(0x20000000),
-      segmentTrack: Color(0xFFE9E9EE),
+      segmentTrack: Color(0xFFE8E8ED),
       segmentThumb: Color(0xFFFFFFFF),
       cardBg: Color(0xFFFFFFFF),
     );
   }
 }
 
-/// Frosted floating pill container matching macOS 26 Photos toolbar capsules.
+/// Frosted floating pill container matching native macOS 26 Photos toolbar capsules (38pt height).
 class MacosGlassCapsule extends StatelessWidget {
   final List<Widget> children;
   final double height;
@@ -160,7 +160,7 @@ class MacosGlassCapsule extends StatelessWidget {
   const MacosGlassCapsule({
     super.key,
     required this.children,
-    this.height = 32,
+    this.height = 38,
     this.padding = EdgeInsets.zero,
   });
 
@@ -174,12 +174,12 @@ class MacosGlassCapsule extends StatelessWidget {
       decoration: BoxDecoration(
         color: palette.glassBg,
         borderRadius: radius,
-        border: Border.all(color: palette.glassBorder, width: 0.75),
+        border: Border.all(color: palette.glassBorder, width: 0.85),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: palette.isDark ? 0.24 : 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 1.5),
+            color: Colors.black.withValues(alpha: palette.isDark ? 0.26 : 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -198,16 +198,17 @@ class MacosCapsuleDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 0.75,
-      height: 16,
+      width: 0.85,
+      height: 19,
       color: MacosPalette.of(context).divider,
     );
   }
 }
 
-/// Circular glass button for macOS Photos back/forward and sidebar toggle controls.
+/// Circular glass button matching macOS 26 Photos (36pt diameter).
 class MacosGlassCircleButton extends StatefulWidget {
-  final IconData icon;
+  final IconData? icon;
+  final Widget? iconWidget;
   final String? tooltip;
   final VoidCallback? onPressed;
   final double size;
@@ -217,11 +218,12 @@ class MacosGlassCircleButton extends StatefulWidget {
 
   const MacosGlassCircleButton({
     super.key,
-    required this.icon,
+    this.icon,
+    this.iconWidget,
     this.tooltip,
     this.onPressed,
-    this.size = 30,
-    this.iconSize = 17,
+    this.size = 36,
+    this.iconSize = 21,
     this.active = false,
     this.iconColor,
   });
@@ -269,17 +271,19 @@ class _MacosGlassCircleButtonState extends State<MacosGlassCircleButton> {
                 : (_hovered && enabled)
                     ? palette.accent.withValues(alpha: 0.35)
                     : palette.glassBorder,
-            width: 0.8,
+            width: 0.85,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: palette.isDark ? 0.25 : 0.06),
-              blurRadius: 6,
-              offset: const Offset(0, 1.5),
+              color: Colors.black.withValues(alpha: palette.isDark ? 0.28 : 0.07),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
             ),
           ],
         ),
-        child: Icon(widget.icon, size: widget.iconSize, color: fg),
+        child: Center(
+          child: widget.iconWidget ?? Icon(widget.icon, size: widget.iconSize, color: fg),
+        ),
       ),
     );
 
@@ -304,6 +308,68 @@ class _MacosGlassCircleButtonState extends State<MacosGlassCircleButton> {
       ),
     );
   }
+}
+
+/// SF-Symbol accurate thin-stroke sidebar glyph (`sidebar.leading`) matching native macOS 26 Photos.
+class _AppleSidebarSymbol extends StatelessWidget {
+  final Color color;
+  final double width;
+  final double height;
+
+  const _AppleSidebarSymbol({
+    required this.color,
+    this.width = 19,
+    this.height = 15,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(width, height),
+      painter: _AppleSidebarSymbolPainter(color),
+    );
+  }
+}
+
+class _AppleSidebarSymbolPainter extends CustomPainter {
+  final Color color;
+
+  const _AppleSidebarSymbolPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.55
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0.8, 0.8, size.width - 1.6, size.height - 1.6),
+      const Radius.circular(3.3),
+    );
+    canvas.drawRRect(rect, stroke);
+
+    final splitX = size.width * 0.37;
+    canvas.drawLine(Offset(splitX, 1.0), Offset(splitX, size.height - 1.0), stroke);
+
+    final linePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+
+    const leftX = 3.2;
+    final rightX = splitX - 2.3;
+    for (final ratio in const [0.30, 0.50, 0.70]) {
+      final y = size.height * ratio;
+      canvas.drawLine(Offset(leftX, y), Offset(rightX, y), linePaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AppleSidebarSymbolPainter oldDelegate) => oldDelegate.color != color;
 }
 
 sealed class MacosMenuEntry<T> {
@@ -345,7 +411,7 @@ Future<T?> showMacosContextMenu<T>({
   required BuildContext context,
   required Offset position,
   required List<MacosMenuEntry<T>> items,
-  double minWidth = 204,
+  double minWidth = 216,
 }) {
   final palette = MacosPalette.of(context);
   return Navigator.of(context, rootNavigator: true).push<T>(
@@ -383,27 +449,27 @@ Future<T?> showMacosContextMenu<T>({
                       child: Material(
                         color: Colors.transparent,
                         child: Container(
-                          constraints: BoxConstraints(minWidth: minWidth, maxWidth: 276),
+                          constraints: BoxConstraints(minWidth: minWidth, maxWidth: 288),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(11),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withValues(alpha: palette.isDark ? 0.45 : 0.16),
-                                blurRadius: 24,
+                                color: Colors.black.withValues(alpha: palette.isDark ? 0.48 : 0.18),
+                                blurRadius: 26,
                                 offset: const Offset(0, 10),
                               ),
                             ],
                           ),
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(11),
                             child: BackdropFilter(
                               filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
                               child: Container(
-                                padding: const EdgeInsets.all(5),
+                                padding: const EdgeInsets.all(6),
                                 decoration: BoxDecoration(
                                   color: palette.popoverBg,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: palette.popoverBorder, width: 0.75),
+                                  borderRadius: BorderRadius.circular(11),
+                                  border: Border.all(color: palette.popoverBorder, width: 0.8),
                                 ),
                                 child: IntrinsicWidth(
                                   child: Column(
@@ -412,16 +478,16 @@ Future<T?> showMacosContextMenu<T>({
                                     children: items.map((entry) {
                                       return switch (entry) {
                                         MacosMenuDivider<T>() => Container(
-                                            height: 0.75,
-                                            margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 9),
+                                            height: 0.8,
+                                            margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
                                             color: palette.divider,
                                           ),
                                         MacosMenuHeader<T>(:final title) => Padding(
-                                            padding: const EdgeInsets.fromLTRB(10, 4, 10, 3),
+                                            padding: const EdgeInsets.fromLTRB(10, 5, 10, 3),
                                             child: Text(
                                               title,
                                               style: TextStyle(
-                                                fontSize: 11,
+                                                fontSize: 11.5,
                                                 fontWeight: FontWeight.w600,
                                                 color: palette.secondaryText,
                                               ),
@@ -524,23 +590,23 @@ class _MacosMenuItemRowState<T> extends State<_MacosMenuItemRow<T>> {
         behavior: HitTestBehavior.opaque,
         onTap: enabled ? widget.onTap : null,
         child: Container(
-          constraints: BoxConstraints(minHeight: hasSubtitle ? 44 : 27),
-          padding: EdgeInsets.symmetric(horizontal: 9, vertical: hasSubtitle ? 5 : 3.5),
+          constraints: BoxConstraints(minHeight: hasSubtitle ? 46 : 30),
+          padding: EdgeInsets.symmetric(horizontal: 10, vertical: hasSubtitle ? 6 : 4),
           decoration: BoxDecoration(
             color: bgColor,
-            borderRadius: BorderRadius.circular(5.5),
+            borderRadius: BorderRadius.circular(6),
           ),
           child: Row(
             children: [
               SizedBox(
-                width: 18,
+                width: 20,
                 child: item.checked
-                    ? Icon(Icons.check_rounded, size: 15, color: fgColor)
+                    ? Icon(Icons.check_rounded, size: 16, color: fgColor)
                     : item.icon != null
-                        ? Icon(item.icon, size: 14.5, color: fgColor)
+                        ? Icon(item.icon, size: 16, color: fgColor)
                         : null,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 7),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -551,7 +617,7 @@ class _MacosMenuItemRowState<T> extends State<_MacosMenuItemRow<T>> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 13.5,
                         fontWeight: hasSubtitle ? FontWeight.w500 : FontWeight.w400,
                         color: fgColor,
                       ),
@@ -562,7 +628,7 @@ class _MacosMenuItemRowState<T> extends State<_MacosMenuItemRow<T>> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 11.5,
                           color: active ? Colors.white.withValues(alpha: 0.82) : palette.secondaryText,
                         ),
                       ),
@@ -574,7 +640,7 @@ class _MacosMenuItemRowState<T> extends State<_MacosMenuItemRow<T>> {
                 Text(
                   item.shortcut!,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     color: shortcutColor,
                     fontWeight: FontWeight.w400,
                   ),
@@ -618,11 +684,11 @@ class MacosSegmentedControl<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MacosPalette.of(context);
     return Container(
-      height: 30,
-      padding: const EdgeInsets.all(2),
+      height: 34,
+      padding: const EdgeInsets.all(2.5),
       decoration: BoxDecoration(
         color: palette.segmentTrack,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(8.5),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -669,20 +735,20 @@ class _MacosSegmentItemState<T> extends State<_MacosSegmentItem<T>> {
     Widget content = AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       curve: Curves.easeOutCubic,
-      padding: EdgeInsets.symmetric(horizontal: seg.label != null ? 10 : 8),
-      height: 26,
+      padding: EdgeInsets.symmetric(horizontal: seg.label != null ? 12 : 9),
+      height: 29,
       decoration: BoxDecoration(
         color: widget.selected
             ? palette.segmentThumb
             : _hovered
                 ? palette.controlHover
                 : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(6.5),
         boxShadow: widget.selected
             ? [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: palette.isDark ? 0.32 : 0.10),
-                  blurRadius: 3,
+                  color: Colors.black.withValues(alpha: palette.isDark ? 0.34 : 0.11),
+                  blurRadius: 3.5,
                   offset: const Offset(0, 1),
                 ),
               ]
@@ -691,13 +757,13 @@ class _MacosSegmentItemState<T> extends State<_MacosSegmentItem<T>> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (seg.icon != null) Icon(seg.icon, size: 15, color: fgColor),
+          if (seg.icon != null) Icon(seg.icon, size: 16.5, color: fgColor),
           if (seg.icon != null && seg.label != null) const SizedBox(width: 5),
           if (seg.label != null)
             Text(
               seg.label!,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13.5,
                 fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w500,
                 color: fgColor,
               ),
@@ -740,7 +806,7 @@ class MacosToolbarButton extends StatefulWidget {
     this.onPressed,
     this.active = false,
     this.destructive = false,
-    this.size = 28,
+    this.size = 32,
   });
 
   @override
@@ -774,22 +840,22 @@ class _MacosToolbarButtonState extends State<MacosToolbarButton> {
       duration: const Duration(milliseconds: 90),
       height: widget.size,
       constraints: BoxConstraints(minWidth: widget.size),
-      padding: EdgeInsets.symmetric(horizontal: widget.label != null ? 8 : 5),
+      padding: EdgeInsets.symmetric(horizontal: widget.label != null ? 9 : 6),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(7),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(widget.icon, size: 16.5, color: fgColor),
+          Icon(widget.icon, size: 18.5, color: fgColor),
           if (widget.label != null) ...[
             const SizedBox(width: 5),
             Text(
               widget.label!,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w500,
                 color: fgColor,
               ),
@@ -1076,25 +1142,25 @@ void showMacosToast(BuildContext context, String message, {IconData? icon}) {
     builder: (ctx) => Positioned(
       left: 0,
       right: 0,
-      bottom: 26,
+      bottom: 28,
       child: IgnorePointer(
         child: Center(
           child: Material(
             color: Colors.transparent,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(20),
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   decoration: BoxDecoration(
                     color: palette.popoverBg,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: palette.popoverBorder, width: 0.75),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: palette.popoverBorder, width: 0.8),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: palette.isDark ? 0.42 : 0.15),
-                        blurRadius: 16,
+                        color: Colors.black.withValues(alpha: palette.isDark ? 0.44 : 0.16),
+                        blurRadius: 18,
                         offset: const Offset(0, 6),
                       ),
                     ],
@@ -1103,13 +1169,13 @@ void showMacosToast(BuildContext context, String message, {IconData? icon}) {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (icon != null) ...[
-                        Icon(icon, size: 15, color: palette.accent),
-                        const SizedBox(width: 7),
+                        Icon(icon, size: 16.5, color: palette.accent),
+                        const SizedBox(width: 8),
                       ],
                       Text(
                         message,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w500,
                           color: palette.primaryText,
                         ),
@@ -1127,7 +1193,7 @@ void showMacosToast(BuildContext context, String message, {IconData? icon}) {
 
   _activeToastEntry = entry;
   overlay.insert(entry);
-  _activeToastTimer = Timer(const Duration(milliseconds: 2100), () {
+  _activeToastTimer = Timer(const Duration(milliseconds: 2200), () {
     if (entry.mounted) {
       entry.remove();
     }
@@ -1135,7 +1201,7 @@ void showMacosToast(BuildContext context, String message, {IconData? icon}) {
   });
 }
 
-/// Circular macOS 26 Photos-style sidebar toggle button sitting cleanly beside the traffic lights.
+/// Circular 36pt macOS 26 Photos sidebar toggle button with authentic thin-stroke SF Symbol glyph.
 class MacosSidebarToggleButton extends StatelessWidget {
   final bool collapsed;
   final VoidCallback onPressed;
@@ -1148,11 +1214,11 @@ class MacosSidebarToggleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MacosPalette.of(context);
     return MacosGlassCircleButton(
-      icon: collapsed ? Icons.view_sidebar_outlined : Icons.view_sidebar_rounded,
+      iconWidget: _AppleSidebarSymbol(color: palette.primaryText),
       tooltip: collapsed ? '显示边栏 (⌘\\)' : '隐藏边栏 (⌘\\)',
-      size: 30,
-      iconSize: 16,
+      size: 36,
       onPressed: onPressed,
     );
   }

@@ -117,11 +117,11 @@ class _CollectionPageState extends State<CollectionPage> {
   final StreamController<DraggableScrollbarEvent> _draggableScrollBarEventStreamController = StreamController.broadcast();
 
   // Persistent desktop shell state (modeled after nbonamy/foto WindowShell + HistoryModel)
-  static const String _sidebarWidthPrefKey = 'aves_macos_sidebar_width_v2';
+  static const String _sidebarWidthPrefKey = 'aves_macos_sidebar_width_v3';
   static const String _sidebarCollapsedPrefKey = 'aves_macos_sidebar_collapsed_v1';
-  static const double _defaultSidebarWidth = 228.0;
-  static const double _minSidebarWidth = 186.0;
-  static const double _maxSidebarWidth = 340.0;
+  static const double _defaultSidebarWidth = 242.0;
+  static const double _minSidebarWidth = 204.0;
+  static const double _maxSidebarWidth = 360.0;
   static double _cachedSidebarWidth = _defaultSidebarWidth;
   double _sidebarWidth = _cachedSidebarWidth;
   double _restoreSidebarWidth = _cachedSidebarWidth;
@@ -683,12 +683,12 @@ class _CollectionPageState extends State<CollectionPage> {
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
-                  width: _showInspector ? 286 : 0,
+                  width: _showInspector ? 300 : 0,
                   child: ClipRect(
                     child: OverflowBox(
                       alignment: Alignment.topRight,
-                      minWidth: 286,
-                      maxWidth: 286,
+                      minWidth: 300,
+                      maxWidth: 300,
                       child: Builder(
                         builder: (ctx) {
                           final selection = ctx.watch<Selection<AvesEntry>>();
@@ -756,10 +756,13 @@ class _CollectionPageState extends State<CollectionPage> {
                 ),
               ),
 
-            // Circular macOS 26 Photos sidebar toggle button sitting cleanly beside the traffic lights
+            // Circular 36pt macOS 26 Photos sidebar toggle button:
+            // Positioned at right edge inside sidebar header when open, sliding smoothly beside traffic lights when collapsed!
             if (canNavigate)
-              Positioned(
-                left: 78,
+              AnimatedPositioned(
+                duration: _isResizingSidebar ? Duration.zero : const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                left: _sidebarCollapsed ? 82 : (_sidebarWidth - 48).clamp(82.0, double.infinity),
                 top: 11,
                 child: MacosSidebarToggleButton(
                   collapsed: _sidebarCollapsed,

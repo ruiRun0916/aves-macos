@@ -1,5 +1,4 @@
 import 'package:aves/model/entry/entry.dart';
-import 'package:aves/model/entry/extensions/props.dart';
 import 'package:aves/model/favourites.dart';
 import 'package:aves/model/source/collection_lens.dart';
 import 'package:aves/services/common/services.dart';
@@ -11,9 +10,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 /// Right-hand Inspector modeled after Apple Photos' Info pane:
-/// - Unified 52pt header matching the toolbar
+/// - Unified 58pt header matching the toolbar hairline
+/// - Comfortable macOS 26 scale: 300pt width, 40pt action circles, 13.5–15pt typography
 /// - Live updates when favorite, tags, rating, or rotation change
-/// - Supports both single-photo detail inspection and multi-photo summary
 class DesktopInspectorPanel extends StatelessWidget {
   final AvesEntry? entry;
   final Set<AvesEntry> selectedEntries;
@@ -49,15 +48,15 @@ class DesktopInspectorPanel extends StatelessWidget {
     final item = entry;
 
     return Container(
-      width: 286,
+      width: 300,
       color: palette.sidebarBg,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Unified 52pt header
+          // Unified 58pt header
           Container(
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            height: 58,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: palette.divider, width: 0.6)),
             ),
@@ -65,13 +64,13 @@ class DesktopInspectorPanel extends StatelessWidget {
               children: [
                 Text(
                   '信息',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: palette.primaryText),
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: palette.primaryText),
                 ),
                 const Spacer(),
                 MacosToolbarButton(
                   icon: Icons.close_rounded,
                   tooltip: '关闭信息栏 (⌘I)',
-                  size: 26,
+                  size: 32,
                   onPressed: onClose,
                 ),
               ],
@@ -88,12 +87,12 @@ class DesktopInspectorPanel extends StatelessWidget {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.info_outline_rounded, size: 32, color: palette.secondaryText.withValues(alpha: 0.45)),
+                              Icon(Icons.info_outline_rounded, size: 36, color: palette.secondaryText.withValues(alpha: 0.45)),
                               const SizedBox(height: 10),
                               Text(
                                 '单击任意照片以查看信息',
                                 textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 13, color: palette.secondaryText),
+                                style: TextStyle(fontSize: 13.5, color: palette.secondaryText),
                               ),
                             ],
                           ),
@@ -115,17 +114,17 @@ class DesktopInspectorPanel extends StatelessWidget {
     final preview = selectedEntries.take(4).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
       children: [
         Text(
           '已选 ${selectedEntries.length} 张照片',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: palette.primaryText),
+          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: palette.primaryText),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 4),
         Text(
           '共 ${_formatSize(totalBytes)}',
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: 13,
             fontFeatures: const [FontFeature.tabularFigures()],
             color: palette.secondaryText,
           ),
@@ -135,14 +134,14 @@ class DesktopInspectorPanel extends StatelessWidget {
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 4,
-          crossAxisSpacing: 4,
+          mainAxisSpacing: 5,
+          crossAxisSpacing: 5,
           children: preview.map((e) {
             return ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: ThumbnailImage(
                 entry: e,
-                extent: 120,
+                extent: 130,
                 devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
                 isMosaic: false,
                 fit: BoxFit.cover,
@@ -163,23 +162,23 @@ class DesktopInspectorPanel extends StatelessWidget {
   Widget _buildSingleDetail(BuildContext context, MacosPalette palette, AvesEntry item) {
     final isFav = favourites.isFavourite(item);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
       children: [
         // Preview thumbnail card
         Container(
-          constraints: const BoxConstraints(maxHeight: 200),
+          constraints: const BoxConstraints(maxHeight: 210),
           decoration: BoxDecoration(
             color: palette.isDark ? Colors.black26 : Colors.black.withValues(alpha: 0.03),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(9),
             border: Border.all(color: palette.divider, width: 0.6),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(7.5),
+            borderRadius: BorderRadius.circular(8.5),
             child: AspectRatio(
               aspectRatio: (item.displayAspectRatio > 0 ? item.displayAspectRatio : 1.0).clamp(0.65, 2.2),
               child: ThumbnailImage(
                 entry: item,
-                extent: 260,
+                extent: 280,
                 devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
                 isMosaic: false,
                 fit: BoxFit.contain,
@@ -188,26 +187,26 @@ class DesktopInspectorPanel extends StatelessWidget {
           ),
         ),
 
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         Text(
           item.bestTitle ?? (item.path != null ? p.basename(item.path!) : '未命名'),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: palette.primaryText, height: 1.25),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: palette.primaryText, height: 1.25),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 4),
         Text(
           _formatDate(item.bestDate?.millisecondsSinceEpoch),
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 12.5,
             fontFeatures: const [FontFeature.tabularFigures()],
             color: palette.secondaryText,
           ),
         ),
 
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
 
-        // Quick action row
+        // Quick action row (40pt circular glass buttons)
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -254,9 +253,9 @@ class DesktopInspectorPanel extends StatelessWidget {
           ],
         ),
 
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         Container(height: 0.6, color: palette.divider),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
 
         _metaRow(palette, '分辨率', '${item.displaySize.width.round()} × ${item.displaySize.height.round()}'),
         _metaRow(palette, '大小', _formatSize(item.sizeBytes)),
@@ -265,32 +264,32 @@ class DesktopInspectorPanel extends StatelessWidget {
         if (item.rating > 0) _metaRow(palette, '评分', '★' * item.rating),
 
         if (item.tags.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Text('标签', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: palette.secondaryText)),
+          const SizedBox(height: 12),
+          Text('标签', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.secondaryText)),
           const SizedBox(height: 6),
           Wrap(
-            spacing: 5,
-            runSpacing: 5,
+            spacing: 6,
+            runSpacing: 6,
             children: item.tags.map((tag) {
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
                 decoration: BoxDecoration(
                   color: palette.controlFill,
-                  borderRadius: BorderRadius.circular(5),
+                  borderRadius: BorderRadius.circular(6),
                 ),
-                child: Text(tag, style: TextStyle(fontSize: 11.5, color: palette.primaryText)),
+                child: Text(tag, style: TextStyle(fontSize: 12, color: palette.primaryText)),
               );
             }).toList(),
           ),
         ],
 
         if (item.path != null) ...[
-          const SizedBox(height: 12),
-          Text('文件路径', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: palette.secondaryText)),
+          const SizedBox(height: 14),
+          Text('文件路径', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.secondaryText)),
           const SizedBox(height: 4),
           SelectableText(
             item.path!,
-            style: TextStyle(fontSize: 11, color: palette.secondaryText, height: 1.45),
+            style: TextStyle(fontSize: 11.5, color: palette.secondaryText, height: 1.45),
           ),
         ],
       ],
@@ -307,8 +306,8 @@ class DesktopInspectorPanel extends StatelessWidget {
     return MacosGlassCircleButton(
       icon: icon,
       tooltip: tooltip,
-      size: 36,
-      iconSize: 17,
+      size: 40,
+      iconSize: 19,
       iconColor: iconColor ?? palette.accent,
       onPressed: onTap,
     );
@@ -316,19 +315,19 @@ class DesktopInspectorPanel extends StatelessWidget {
 
   Widget _metaRow(MacosPalette palette, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 7),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 52,
-            child: Text(label, style: TextStyle(fontSize: 12.5, color: palette.secondaryText)),
+            width: 56,
+            child: Text(label, style: TextStyle(fontSize: 13.5, color: palette.secondaryText)),
           ),
           Expanded(
             child: Text(
               value,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13.5,
                 fontFeatures: const [FontFeature.tabularFigures()],
                 color: palette.primaryText,
               ),

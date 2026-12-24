@@ -1,7 +1,6 @@
 import 'dart:ui';
 
 import 'package:aves/model/entry/entry.dart';
-import 'package:aves/model/entry/extensions/props.dart';
 import 'package:aves/model/favourites.dart';
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/model/source/collection_lens.dart';
@@ -16,12 +15,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
-/// Native Apple macOS Photos viewer chrome:
-/// - Unified 52pt translucent frosted top bar cleanly clearing traffic lights (left: 84pt)
-/// - `< 返回` glass button + index badge, centered 2-line title/metadata, right glass action capsule
-/// - Subtle hover `<` / `>` edge navigation buttons for mouse browsing
-/// - Sleek frosted bottom floating thumbnail filmstrip with auto-centering active thumb
-/// - Integrated slide-in right-hand Inspector drawer (I / ⌘I)
+/// Native Apple macOS 26 Photos viewer chrome:
+/// - Unified 58pt translucent frosted top bar cleanly clearing traffic lights (left: 84pt)
+/// - 36pt `< 返回` glass pill + index badge, centered 15pt/12pt title & metadata, 38pt glass action capsule (20.5pt icons)
+/// - Subtle hover 44pt `<` / `>` edge navigation buttons for mouse browsing
+/// - 60pt frosted floating bottom thumbnail filmstrip with auto-centering active thumb
+/// - Integrated slide-in 300pt right-hand Inspector drawer (I / ⌘I)
 class MacosViewerChrome extends StatefulWidget {
   final List<AvesEntry> entries;
   final int index;
@@ -75,7 +74,7 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
 
   void _scrollFilmstripToCurrent({required bool animate}) {
     if (!_filmstripController.hasClients || widget.entries.length <= 1) return;
-    const itemPitch = 44.0;
+    const itemPitch = 48.0;
     final viewport = _filmstripController.position.viewportDimension;
     final target = (widget.index * itemPitch - (viewport - itemPitch) / 2)
         .clamp(0.0, _filmstripController.position.maxScrollExtent);
@@ -114,11 +113,11 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
 
     return Stack(
       children: [
-        // ---- Unified 52pt Translucent Top Bar ----
+        // ---- Unified 58pt Translucent Top Bar ----
         Positioned(
           top: 0,
           left: 0,
-          right: widget.showInspector ? 286 : 0,
+          right: widget.showInspector ? 300 : 0,
           child: FadeTransition(
             opacity: widget.overlayAnimation,
             child: SlideTransition(
@@ -143,28 +142,28 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
                     child: BackdropFilter(
                       filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                       child: Container(
-                        height: 52,
-                        padding: const EdgeInsets.only(left: 84, right: 14),
+                        height: 58,
+                        padding: const EdgeInsets.only(left: 84, right: 16),
                         decoration: BoxDecoration(
                           color: palette.toolbarBg,
                           border: Border(bottom: BorderSide(color: palette.divider, width: 0.6)),
                         ),
                         child: Row(
                           children: [
-                            // Back button cleanly clearing traffic lights
+                            // Back glass pill cleanly clearing traffic lights
                             _ViewerBackPill(onTap: widget.onClose),
                             if (widget.entries.length > 1) ...[
                               const SizedBox(width: 10),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                                 decoration: BoxDecoration(
-                                  color: palette.controlFill.withValues(alpha: 0.7),
-                                  borderRadius: BorderRadius.circular(10),
+                                  color: palette.controlFill.withValues(alpha: 0.72),
+                                  borderRadius: BorderRadius.circular(11),
                                 ),
                                 child: Text(
                                   '${widget.index + 1} / ${widget.entries.length}',
                                   style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w500,
                                     fontFeatures: const [FontFeature.tabularFigures()],
                                     color: palette.secondaryText,
@@ -173,9 +172,9 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
                               ),
                             ],
 
-                            const SizedBox(width: 12),
+                            const SizedBox(width: 14),
 
-                            // Centered title + metadata stack (also acts as native window drag bar!)
+                            // Centered title + metadata stack (also acts as native window drag bar)
                             Expanded(
                               child: MacosWindowDragArea(
                                 child: Column(
@@ -187,10 +186,10 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 13.5,
+                                        fontSize: 15,
                                         fontWeight: FontWeight.w600,
                                         color: palette.primaryText,
-                                        height: 1.15,
+                                        height: 1.18,
                                       ),
                                     ),
                                     const SizedBox(height: 1.5),
@@ -199,7 +198,7 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 12,
                                         fontFeatures: const [FontFeature.tabularFigures()],
                                         color: palette.secondaryText,
                                         height: 1.15,
@@ -210,11 +209,11 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
                               ),
                             ),
 
-                            const SizedBox(width: 12),
+                            const SizedBox(width: 14),
 
-                            // Right glass action capsule
+                            // Right glass action capsule (38pt height, 20.5pt icons)
                             MacosGlassCapsule(
-                              height: 32,
+                              height: 38,
                               children: [
                                 _ViewerActionBtn(
                                   icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
@@ -272,10 +271,10 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
         // ---- Left hover edge previous arrow ----
         if (hasPrev)
           Positioned(
-            left: 16,
-            top: 80,
-            bottom: 90,
-            width: 68,
+            left: 18,
+            top: 86,
+            bottom: 96,
+            width: 72,
             child: MouseRegion(
               onEnter: (_) => setState(() => _hoverLeftEdge = true),
               onExit: (_) => setState(() => _hoverLeftEdge = false),
@@ -287,8 +286,8 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
                   child: MacosGlassCircleButton(
                     icon: Icons.chevron_left_rounded,
                     tooltip: '上一张 (←)',
-                    size: 40,
-                    iconSize: 26,
+                    size: 44,
+                    iconSize: 28,
                     onPressed: () => ShowPreviousEntryNotification(animate: false).dispatch(context),
                   ),
                 ),
@@ -299,10 +298,10 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
         // ---- Right hover edge next arrow ----
         if (hasNext)
           Positioned(
-            right: widget.showInspector ? 302 : 16,
-            top: 80,
-            bottom: 90,
-            width: 68,
+            right: widget.showInspector ? 318 : 18,
+            top: 86,
+            bottom: 96,
+            width: 72,
             child: MouseRegion(
               onEnter: (_) => setState(() => _hoverRightEdge = true),
               onExit: (_) => setState(() => _hoverRightEdge = false),
@@ -314,8 +313,8 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
                   child: MacosGlassCircleButton(
                     icon: Icons.chevron_right_rounded,
                     tooltip: '下一张 (→)',
-                    size: 40,
-                    iconSize: 26,
+                    size: 44,
+                    iconSize: 28,
                     onPressed: () => ShowNextEntryNotification(animate: false).dispatch(context),
                   ),
                 ),
@@ -323,12 +322,12 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
             ),
           ),
 
-        // ---- Bottom Floating Thumbnail Filmstrip (Apple Photos style) ----
+        // ---- Bottom Floating Thumbnail Filmstrip (60pt Apple Photos style) ----
         if (showFilmstrip)
           Positioned(
             left: 24,
-            right: widget.showInspector ? 310 : 24,
-            bottom: 16,
+            right: widget.showInspector ? 324 : 24,
+            bottom: 18,
             child: FadeTransition(
               opacity: widget.overlayAnimation,
               child: SlideTransition(
@@ -337,22 +336,22 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
                 ),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 740),
+                    constraints: const BoxConstraints(maxWidth: 780),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(15),
                       child: BackdropFilter(
                         filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                         child: Container(
-                          height: 54,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          height: 60,
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
                           decoration: BoxDecoration(
                             color: palette.popoverBg,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: palette.popoverBorder, width: 0.75),
+                            borderRadius: BorderRadius.circular(15),
+                            border: Border.all(color: palette.popoverBorder, width: 0.8),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withValues(alpha: palette.isDark ? 0.42 : 0.14),
-                                blurRadius: 20,
+                                color: Colors.black.withValues(alpha: palette.isDark ? 0.44 : 0.15),
+                                blurRadius: 22,
                                 offset: const Offset(0, 6),
                               ),
                             ],
@@ -372,19 +371,19 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 140),
                                     curve: Curves.easeOutCubic,
-                                    width: isCurrent ? 44 : 38,
-                                    margin: EdgeInsets.symmetric(horizontal: isCurrent ? 4 : 2),
+                                    width: isCurrent ? 48 : 42,
+                                    margin: EdgeInsets.symmetric(horizontal: isCurrent ? 4.5 : 2),
                                     decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(5.5),
+                                      borderRadius: BorderRadius.circular(6),
                                       border: isCurrent
-                                          ? Border.all(color: palette.accent, width: 2.2)
+                                          ? Border.all(color: palette.accent, width: 2.4)
                                           : Border.all(color: Colors.transparent, width: 1),
                                     ),
                                     child: ClipRRect(
                                       borderRadius: BorderRadius.circular(4),
                                       child: ThumbnailImage(
                                         entry: item,
-                                        extent: 64,
+                                        extent: 72,
                                         devicePixelRatio: 2,
                                         isMosaic: false,
                                         fit: BoxFit.cover,
@@ -404,7 +403,7 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
             ),
           ),
 
-        // ---- Slide-in Right Inspector Drawer ----
+        // ---- Slide-in 300pt Right Inspector Drawer ----
         Positioned(
           top: 0,
           right: 0,
@@ -412,12 +411,12 @@ class _MacosViewerChromeState extends State<MacosViewerChrome> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
-            width: widget.showInspector ? 286 : 0,
+            width: widget.showInspector ? 300 : 0,
             child: ClipRect(
               child: OverflowBox(
                 alignment: Alignment.topRight,
-                minWidth: 286,
-                maxWidth: 286,
+                minWidth: 300,
+                maxWidth: 300,
                 child: Row(
                   children: [
                     Container(width: 0.75, color: palette.divider),
@@ -466,33 +465,33 @@ class _ViewerBackPillState extends State<_ViewerBackPill> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
-            height: 30,
-            padding: const EdgeInsets.only(left: 7, right: 11),
+            height: 36,
+            padding: const EdgeInsets.only(left: 8, right: 13),
             decoration: BoxDecoration(
               color: _hovered
                   ? (palette.isDark ? const Color(0xFF3A3A40) : Colors.white)
                   : palette.glassBg,
-              borderRadius: BorderRadius.circular(15),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: _hovered ? palette.accent.withValues(alpha: 0.4) : palette.glassBorder,
-                width: 0.8,
+                width: 0.85,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: palette.isDark ? 0.25 : 0.06),
-                  blurRadius: 6,
-                  offset: const Offset(0, 1.5),
+                  color: Colors.black.withValues(alpha: palette.isDark ? 0.28 : 0.07),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
                 ),
               ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.chevron_left_rounded, size: 19, color: palette.primaryText),
+                Icon(Icons.chevron_left_rounded, size: 22, color: palette.primaryText),
                 const SizedBox(width: 1),
                 Text(
                   '返回',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: palette.primaryText),
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: palette.primaryText),
                 ),
               ],
             ),
@@ -546,18 +545,18 @@ class _ViewerActionBtnState extends State<_ViewerActionBtn> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
-            width: widget.active ? 30 : 34,
-            height: widget.active ? 26 : 32,
-            margin: widget.active ? const EdgeInsets.symmetric(horizontal: 2, vertical: 3) : EdgeInsets.zero,
+            width: widget.active ? 32 : 38,
+            height: widget.active ? 30 : 38,
+            margin: widget.active ? const EdgeInsets.symmetric(horizontal: 3, vertical: 4) : EdgeInsets.zero,
             decoration: BoxDecoration(
               color: widget.active
                   ? palette.accent
                   : _hovered
                       ? palette.controlHover
                       : Colors.transparent,
-              borderRadius: widget.active ? BorderRadius.circular(13) : BorderRadius.zero,
+              borderRadius: widget.active ? BorderRadius.circular(15) : BorderRadius.zero,
             ),
-            child: Icon(widget.icon, size: 16.5, color: fg),
+            child: Icon(widget.icon, size: 20.5, color: fg),
           ),
         ),
       ),

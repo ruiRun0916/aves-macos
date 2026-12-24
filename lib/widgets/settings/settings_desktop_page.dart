@@ -24,25 +24,21 @@ class _PaneMeta {
   final _SettingsPane pane;
   final String title;
   final String subtitle;
-  final IconData icon;
-  final Color badgeColor;
   final List<String> keywords;
 
   const _PaneMeta({
     required this.pane,
     required this.title,
     required this.subtitle,
-    required this.icon,
-    required this.badgeColor,
     required this.keywords,
   });
 }
 
-/// 100% purpose-built native macOS System Settings for Aves:
-/// - Zero Android mobile bloat, zero nested 2nd/3rd-level page jumps
-/// - Visual Light/Dark/Pure Black/System theme preview cards
-/// - Crisp macOS HIG proportions: 52pt titlebar clearing traffic lights, 228pt sidebar, grouped white/dark cards
-/// - Esc closes cleanly back to the gallery
+/// Clean, typography-first native macOS Settings for Aves:
+/// - ZERO cheap colorful Material icon boxes in the sidebar or cards
+/// - Comfortable macOS 26 proportions: 58pt header, 36pt back circle, 236pt sidebar, 38pt rows, 14.5pt typography
+/// - All controls editable inline (zero nested 2nd/3rd-level mobile page jumps)
+/// - Esc returns cleanly to the gallery
 class SettingsDesktopPage extends StatefulWidget {
   const SettingsDesktopPage({super.key});
 
@@ -56,48 +52,36 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
       pane: _SettingsPane.folders,
       title: '文件夹与图库',
       subtitle: '管理访问目录、排序方式与分组',
-      icon: Icons.folder_rounded,
-      badgeColor: Color(0xFF007AFF),
       keywords: ['文件夹', '目录', '扫描', '相簿', '排序', '分组', 'folder', 'sort'],
     ),
     _PaneMeta(
       pane: _SettingsPane.appearance,
       title: '外观与显示',
       subtitle: '主题模式、默认布局与毛玻璃效果',
-      icon: Icons.palette_outlined,
-      badgeColor: Color(0xFFAF52DE),
       keywords: ['外观', '深色', '浅色', '纯黑', '主题', '毛玻璃', '布局', '瀑布流', 'theme', 'dark', 'light'],
     ),
     _PaneMeta(
       pane: _SettingsPane.grid,
       title: '网格与缩略图',
       subtitle: '缩略图大小与角标显示开关',
-      icon: Icons.grid_view_rounded,
-      badgeColor: Color(0xFFFF9500),
       keywords: ['缩略图', '网格', '大小', '收藏', '评分', '动图', '视频', 'thumbnail', 'grid'],
     ),
     _PaneMeta(
       pane: _SettingsPane.viewer,
       title: '大图查看器',
       subtitle: '顶部栏、底部胶片条、背景与幻灯片',
-      icon: Icons.photo_outlined,
-      badgeColor: Color(0xFF34C759),
       keywords: ['大图', '查看器', '胶片', '背景', '幻灯片', 'viewer', 'filmstrip'],
     ),
     _PaneMeta(
       pane: _SettingsPane.privacy,
       title: '隐私与回收站',
       subtitle: '最近删除保护、确认弹窗与缓存清理',
-      icon: Icons.shield_outlined,
-      badgeColor: Color(0xFFFF3B30),
       keywords: ['回收站', '废纸篓', '删除', '确认', '缓存', '隐私', 'trash', 'cache'],
     ),
     _PaneMeta(
       pane: _SettingsPane.shortcuts,
       title: '快捷键一览',
       subtitle: 'Mac 桌面键盘与鼠标拖拽操作指南',
-      icon: Icons.keyboard_outlined,
-      badgeColor: Color(0xFF5856D6),
       keywords: ['快捷键', '键盘', '拖拽', '方向键', 'shortcut', 'key'],
     ),
   ];
@@ -172,20 +156,20 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
       backgroundColor: canvasBg,
       body: Row(
         children: [
-          // ---- Left System Settings Sidebar (228pt) ----
+          // ---- Clean Typography-Only Left Sidebar (236pt, zero cheap icon boxes) ----
           Container(
-            width: 228,
+            width: 236,
             color: sidebarBg,
             child: Column(
               children: [
-                // 52pt titlebar clearing native macOS traffic lights completely
+                // 58pt titlebar clearing native macOS traffic lights completely
                 const MacosWindowDragArea(
-                  child: SizedBox(height: 52, width: double.infinity),
+                  child: SizedBox(height: 58, width: double.infinity),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                   child: SizedBox(
-                    height: 30,
+                    height: 34,
                     child: TextField(
                       controller: _searchController,
                       onChanged: (v) {
@@ -204,12 +188,12 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                           }
                         });
                       },
-                      style: TextStyle(fontSize: 13, color: palette.primaryText),
+                      style: TextStyle(fontSize: 14, color: palette.primaryText),
                       decoration: InputDecoration(
                         hintText: '搜索设置',
-                        hintStyle: TextStyle(fontSize: 13, color: palette.secondaryText),
-                        prefixIcon: Icon(Icons.search_rounded, size: 15, color: palette.secondaryText),
-                        prefixIconConstraints: const BoxConstraints(minWidth: 30, maxWidth: 30),
+                        hintStyle: TextStyle(fontSize: 14, color: palette.secondaryText),
+                        prefixIcon: Icon(Icons.search_rounded, size: 17, color: palette.secondaryText),
+                        prefixIconConstraints: const BoxConstraints(minWidth: 34, maxWidth: 34),
                         suffixIcon: _searchQuery.isNotEmpty
                             ? GestureDetector(
                                 behavior: HitTestBehavior.opaque,
@@ -217,20 +201,20 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                                   _searchController.clear();
                                   _searchQuery = '';
                                 }),
-                                child: Icon(Icons.cancel_rounded, size: 14, color: palette.secondaryText),
+                                child: Icon(Icons.cancel_rounded, size: 16, color: palette.secondaryText),
                               )
                             : null,
-                        suffixIconConstraints: const BoxConstraints(minWidth: 26, maxWidth: 26),
+                        suffixIconConstraints: const BoxConstraints(minWidth: 28, maxWidth: 28),
                         isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 7),
                         filled: true,
                         fillColor: isDark ? const Color(0xFF2E2E33) : Colors.white,
                         enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: palette.divider, width: 0.75),
+                          borderRadius: BorderRadius.circular(17),
+                          borderSide: BorderSide(color: palette.divider, width: 0.8),
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(17),
                           borderSide: BorderSide(color: palette.accent, width: 1.4),
                         ),
                       ),
@@ -253,8 +237,8 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
 
                 Container(height: 0.75, color: palette.divider),
                 Container(
-                  height: 40,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
                       Expanded(
@@ -262,13 +246,13 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                           'Aves for macOS',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, color: palette.secondaryText),
+                          style: TextStyle(fontSize: 12, color: palette.secondaryText),
                         ),
                       ),
                       const SizedBox(width: 6),
                       Text(
                         'Esc 返回',
-                        style: TextStyle(fontSize: 11, color: palette.secondaryText.withValues(alpha: 0.75)),
+                        style: TextStyle(fontSize: 11.5, color: palette.secondaryText.withValues(alpha: 0.78)),
                       ),
                     ],
                   ),
@@ -284,9 +268,9 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Unified 52pt header
+                // Unified 58pt header matching gallery toolbar
                 Container(
-                  height: 52,
+                  height: 58,
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   decoration: BoxDecoration(
                     color: canvasBg,
@@ -297,11 +281,11 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                       MacosGlassCircleButton(
                         icon: Icons.chevron_left_rounded,
                         tooltip: '返回图库 (Esc)',
-                        size: 28,
-                        iconSize: 18,
+                        size: 36,
+                        iconSize: 23,
                         onPressed: () => Navigator.maybeOf(context)?.pop(),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 14),
                       Expanded(
                         child: MacosWindowDragArea(
                           child: Align(
@@ -309,7 +293,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                             child: Text(
                               currentMeta.title,
                               style: TextStyle(
-                                fontSize: 15,
+                                fontSize: 16.5,
                                 fontWeight: FontWeight.w600,
                                 color: palette.primaryText,
                               ),
@@ -328,11 +312,11 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                     switchOutCurve: Curves.easeInCubic,
                     child: ListView(
                       key: ValueKey(_selectedPane),
-                      padding: const EdgeInsets.fromLTRB(28, 22, 28, 36),
+                      padding: const EdgeInsets.fromLTRB(30, 24, 30, 40),
                       children: [
                         Center(
                           child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 660),
+                            constraints: const BoxConstraints(maxWidth: 680),
                             child: switch (_selectedPane) {
                               _SettingsPane.folders => _buildFoldersPane(context, palette),
                               _SettingsPane.appearance => _buildAppearancePane(context, palette),
@@ -366,51 +350,50 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _GroupLabel('已授权的访问目录', subtitle: 'Aves 只扫描下方文件夹，绝不读取桌面或下载目录的无关文件。'),
+        const _GroupLabel('已授权的访问目录', subtitle: 'Aves 只扫描下方文件夹，绝不读取桌面或下载目录的无关文件。'),
         _GroupedCard(
           palette: palette,
           children: [
             if (folders.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(18),
-                child: Text('尚未选择任何图片文件夹', style: TextStyle(fontSize: 13.5, color: palette.secondaryText)),
+                child: Text('尚未选择任何图片文件夹', style: TextStyle(fontSize: 14, color: palette.secondaryText)),
               )
             else
               ...folders.map((path) {
                 return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
                   child: Row(
                     children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: palette.accent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(Icons.folder_rounded, size: 18, color: palette.accent),
-                      ),
-                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(p.basename(path), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: palette.primaryText)),
-                            const SizedBox(height: 1),
-                            Text(path, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: palette.secondaryText)),
+                            Text(
+                              p.basename(path),
+                              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: palette.primaryText),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12.5, color: palette.secondaryText),
+                            ),
                           ],
                         ),
                       ),
-                      MacosToolbarButton(
-                        icon: Icons.launch_rounded,
-                        tooltip: '在访达中打开',
-                        onPressed: () => appService.open(path, 'inode/directory', forceChooser: false),
+                      const SizedBox(width: 12),
+                      _SubtleTextBtn(
+                        label: '在访达中打开',
+                        color: palette.primaryText,
+                        onTap: () => appService.open(path, 'inode/directory', forceChooser: false),
                       ),
-                      MacosToolbarButton(
-                        icon: Icons.remove_circle_outline_rounded,
-                        tooltip: '移除目录',
-                        destructive: true,
-                        onPressed: () async {
+                      const SizedBox(width: 8),
+                      _SubtleTextBtn(
+                        label: '移除',
+                        color: palette.destructive,
+                        onTap: () async {
                           await _folderManager.removeFolder(path);
                           await _reloadLibrary();
                         },
@@ -420,7 +403,6 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                 );
               }),
             _InlineActionRow(
-              icon: Icons.folder_open_rounded,
               label: '更换主图片文件夹…',
               accent: palette.accent,
               onTap: () async {
@@ -430,7 +412,6 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
               },
             ),
             _InlineActionRow(
-              icon: Icons.add_rounded,
               label: '追加其他图片文件夹…',
               accent: palette.accent,
               onTap: () async {
@@ -442,33 +423,31 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
           ],
         ),
 
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
 
-        // Library stats + rescan card
         _GroupedCard(
           palette: palette,
           children: [
             _SettingLine(
               title: '图库统计',
               subtitle: '共 ${source.visibleEntries.length} 张媒体 · ${source.rawAlbums.length} 个相簿',
-              trailing: OutlinedButton.icon(
+              trailing: OutlinedButton(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: palette.primaryText,
                   side: BorderSide(color: palette.divider),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  minimumSize: const Size(0, 30),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  minimumSize: const Size(0, 32),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
                 onPressed: _reloadLibrary,
-                icon: const Icon(Icons.refresh_rounded, size: 15),
-                label: const Text('重新扫描', style: TextStyle(fontSize: 12.5)),
+                child: const Text('重新扫描', style: TextStyle(fontSize: 13)),
               ),
             ),
           ],
         ),
 
-        const SizedBox(height: 22),
-        _GroupLabel('排序与分组'),
+        const SizedBox(height: 24),
+        const _GroupLabel('排序与分组'),
         _GroupedCard(
           palette: palette,
           children: [
@@ -533,12 +512,12 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _GroupLabel('外观模式'),
+        const _GroupLabel('外观模式'),
         _GroupedCard(
           palette: palette,
           children: [
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(18),
               child: Row(
                 children: [
                   Expanded(
@@ -551,7 +530,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                       onTap: () => settings.themeBrightness = AvesThemeBrightness.light,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: _ThemePreviewCard(
                       label: '深色',
@@ -562,7 +541,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                       onTap: () => settings.themeBrightness = AvesThemeBrightness.dark,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: _ThemePreviewCard(
                       label: '纯黑',
@@ -573,7 +552,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                       onTap: () => settings.themeBrightness = AvesThemeBrightness.black,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: _ThemePreviewCard(
                       label: '跟随系统',
@@ -591,8 +570,8 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
           ],
         ),
 
-        const SizedBox(height: 22),
-        _GroupLabel('布局与视觉质感'),
+        const SizedBox(height: 24),
+        const _GroupLabel('布局与视觉质感'),
         _GroupedCard(
           palette: palette,
           children: [
@@ -602,9 +581,9 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
               trailing: MacosSegmentedControl<TileLayout>(
                 selected: activeLayout,
                 segments: const [
-                  MacosSegment(value: TileLayout.mosaic, icon: Icons.view_quilt_outlined, label: '瀑布流'),
-                  MacosSegment(value: TileLayout.grid, icon: Icons.grid_view_rounded, label: '方格'),
-                  MacosSegment(value: TileLayout.list, icon: Icons.view_list_outlined, label: '列表'),
+                  MacosSegment(value: TileLayout.mosaic, label: '瀑布流'),
+                  MacosSegment(value: TileLayout.grid, label: '方格'),
+                  MacosSegment(value: TileLayout.list, label: '列表'),
                 ],
                 onChanged: (l) => settings.setTileLayout(CollectionPage.routeName, l),
               ),
@@ -636,21 +615,21 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _GroupLabel('缩略图尺寸'),
+        const _GroupLabel('缩略图尺寸'),
         _GroupedCard(
           palette: palette,
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               child: Row(
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('默认缩略图边长', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: palette.primaryText)),
+                        Text('默认缩略图边长', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: palette.primaryText)),
                         const SizedBox(height: 2),
-                        Text('也可以直接在图库顶部滑块或按 ⌘+ / ⌘- 缩放', style: TextStyle(fontSize: 11.5, color: palette.secondaryText)),
+                        Text('也可以直接在图库顶部滑块或按 ⌘+ / ⌘- 缩放', style: TextStyle(fontSize: 12.5, color: palette.secondaryText)),
                       ],
                     ),
                   ),
@@ -664,12 +643,12 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                     ),
                   ),
                   SizedBox(
-                    width: 48,
+                    width: 52,
                     child: Text(
                       '${effectiveExtent.round()}px',
                       textAlign: TextAlign.right,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontFeatures: const [FontFeature.tabularFigures()],
                         color: palette.secondaryText,
                       ),
@@ -681,8 +660,8 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
           ],
         ),
 
-        const SizedBox(height: 22),
-        _GroupLabel('缩略图角标'),
+        const SizedBox(height: 24),
+        const _GroupLabel('缩略图角标'),
         _GroupedCard(
           palette: palette,
           children: [
@@ -725,7 +704,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _GroupLabel('查看器界面'),
+        const _GroupLabel('查看器界面'),
         _GroupedCard(
           palette: palette,
           children: [
@@ -759,20 +738,20 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
           ],
         ),
 
-        const SizedBox(height: 22),
-        _GroupLabel('幻灯片放映'),
+        const SizedBox(height: 24),
+        const _GroupLabel('幻灯片放映'),
         _GroupedCard(
           palette: palette,
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('切换间隔', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: palette.primaryText)),
+                    child: Text('切换间隔', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: palette.primaryText)),
                   ),
                   SizedBox(
-                    width: 170,
+                    width: 176,
                     child: Slider(
                       min: 1,
                       max: 30,
@@ -782,12 +761,12 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                     ),
                   ),
                   SizedBox(
-                    width: 44,
+                    width: 48,
                     child: Text(
                       '$slideshowInterval 秒',
                       textAlign: TextAlign.right,
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontFeatures: const [FontFeature.tabularFigures()],
                         color: palette.secondaryText,
                       ),
@@ -815,7 +794,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _GroupLabel('删除保护'),
+        const _GroupLabel('删除保护'),
         _GroupedCard(
           palette: palette,
           children: [
@@ -835,8 +814,8 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
           ],
         ),
 
-        const SizedBox(height: 22),
-        _GroupLabel('缓存维护'),
+        const SizedBox(height: 24),
+        const _GroupLabel('缓存维护'),
         _GroupedCard(
           palette: palette,
           children: [
@@ -847,16 +826,16 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: palette.primaryText,
                   side: BorderSide(color: palette.divider),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  minimumSize: const Size(0, 30),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                  padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+                  minimumSize: const Size(0, 32),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
                 onPressed: () {
                   PaintingBinding.instance.imageCache.clear();
                   PaintingBinding.instance.imageCache.clearLiveImages();
-                  showMacosToast(context, '已清理图片缓存', icon: Icons.cleaning_services_outlined);
+                  showMacosToast(context, '已清理图片缓存', icon: Icons.check_rounded);
                 },
-                child: const Text('立即清理', style: TextStyle(fontSize: 12.5)),
+                child: const Text('立即清理', style: TextStyle(fontSize: 13)),
               ),
             ),
           ],
@@ -870,7 +849,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _GroupLabel('图库选择与拖拽'),
+        const _GroupLabel('图库选择与拖拽'),
         _GroupedCard(
           palette: palette,
           children: const [
@@ -883,8 +862,8 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
             _ShortcutLine(label: '全选 / 取消选择', keys: ['⌘A', 'Esc']),
           ],
         ),
-        const SizedBox(height: 18),
-        _GroupLabel('方向键与快速编辑'),
+        const SizedBox(height: 20),
+        const _GroupLabel('方向键与快速编辑'),
         _GroupedCard(
           palette: palette,
           children: const [
@@ -895,8 +874,8 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
             _ShortcutLine(label: '移到废纸篓', keys: ['⌘⌫', 'Delete']),
           ],
         ),
-        const SizedBox(height: 18),
-        _GroupLabel('窗口与视图'),
+        const SizedBox(height: 20),
+        const _GroupLabel('窗口与视图'),
         _GroupedCard(
           palette: palette,
           children: const [
@@ -914,6 +893,7 @@ class _SettingsDesktopPageState extends State<SettingsDesktopPage> {
   }
 }
 
+/// Pure, clean typography-only sidebar item (ZERO low-quality colored icon squares).
 class _SidebarCategoryItem extends StatefulWidget {
   final _PaneMeta meta;
   final bool selected;
@@ -948,35 +928,63 @@ class _SidebarCategoryItemState extends State<_SidebarCategoryItem> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 110),
-            height: 34,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(7)),
-            child: Row(
-              children: [
-                Container(
-                  width: 23,
-                  height: 23,
-                  decoration: BoxDecoration(
-                    color: widget.meta.badgeColor,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Icon(widget.meta.icon, size: 14, color: Colors.white),
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                widget.meta.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w400,
+                  color: widget.selected ? palette.primaryText : palette.primaryText.withValues(alpha: 0.88),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    widget.meta.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w400,
-                      color: palette.primaryText,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SubtleTextBtn extends StatefulWidget {
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _SubtleTextBtn({required this.label, required this.color, required this.onTap});
+
+  @override
+  State<_SubtleTextBtn> createState() => _SubtleTextBtnState();
+}
+
+class _SubtleTextBtnState extends State<_SubtleTextBtn> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MacosPalette.of(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: _hovered ? palette.controlHover : palette.controlFill.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Text(
+            widget.label,
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: widget.color),
           ),
         ),
       ),
@@ -994,17 +1002,17 @@ class _GroupLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MacosPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      padding: const EdgeInsets.only(left: 4, bottom: 9),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             title,
-            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: palette.secondaryText),
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: palette.secondaryText),
           ),
           if (subtitle != null) ...[
-            const SizedBox(height: 2),
-            Text(subtitle!, style: TextStyle(fontSize: 11.5, color: palette.secondaryText.withValues(alpha: 0.85))),
+            const SizedBox(height: 2.5),
+            Text(subtitle!, style: TextStyle(fontSize: 12.5, color: palette.secondaryText.withValues(alpha: 0.85))),
           ],
         ],
       ),
@@ -1023,15 +1031,15 @@ class _GroupedCard extends StatelessWidget {
     final divided = <Widget>[];
     for (var i = 0; i < children.length; i++) {
       if (i > 0) {
-        divided.add(Container(height: 0.6, margin: const EdgeInsets.only(left: 16), color: palette.divider));
+        divided.add(Container(height: 0.6, margin: const EdgeInsets.only(left: 18), color: palette.divider));
       }
       divided.add(children[i]);
     }
     return Container(
       decoration: BoxDecoration(
         color: palette.cardBg,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: palette.divider, width: 0.75),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.divider, width: 0.8),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: palette.isDark ? 0.18 : 0.03),
@@ -1057,17 +1065,17 @@ class _SettingLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MacosPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
       child: Row(
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: palette.primaryText)),
+                Text(title, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: palette.primaryText)),
                 if (subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(subtitle!, style: TextStyle(fontSize: 11.5, color: palette.secondaryText)),
+                  const SizedBox(height: 2.5),
+                  Text(subtitle!, style: TextStyle(fontSize: 12.5, color: palette.secondaryText)),
                 ],
               ],
             ),
@@ -1081,12 +1089,11 @@ class _SettingLine extends StatelessWidget {
 }
 
 class _InlineActionRow extends StatefulWidget {
-  final IconData icon;
   final String label;
   final Color accent;
   final VoidCallback onTap;
 
-  const _InlineActionRow({required this.icon, required this.label, required this.accent, required this.onTap});
+  const _InlineActionRow({required this.label, required this.accent, required this.onTap});
 
   @override
   State<_InlineActionRow> createState() => _InlineActionRowState();
@@ -1107,13 +1114,11 @@ class _InlineActionRowState extends State<_InlineActionRow> {
         onTap: widget.onTap,
         child: Container(
           color: _hovered ? palette.controlHover : Colors.transparent,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          child: Row(
-            children: [
-              Icon(widget.icon, size: 17, color: widget.accent),
-              const SizedBox(width: 10),
-              Text(widget.label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: widget.accent)),
-            ],
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          alignment: Alignment.centerLeft,
+          child: Text(
+            widget.label,
+            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: widget.accent),
           ),
         ),
       ),
@@ -1161,16 +1166,16 @@ class _ThemePreviewCardState extends State<_ThemePreviewCard> {
           children: [
             AnimatedContainer(
               duration: const Duration(milliseconds: 150),
-              height: 76,
+              height: 82,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: widget.selected
                       ? palette.accent
                       : _hovered
                           ? palette.secondaryText.withValues(alpha: 0.45)
                           : palette.divider,
-                  width: widget.selected ? 2.4 : 1,
+                  width: widget.selected ? 2.5 : 1,
                 ),
                 boxShadow: [
                   BoxShadow(
@@ -1191,27 +1196,27 @@ class _ThemePreviewCardState extends State<_ThemePreviewCard> {
                   : Row(
                       children: [
                         Container(
-                          width: 34,
+                          width: 36,
                           color: widget.sidebarBg,
                           padding: const EdgeInsets.all(6),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: const [
-                                  CircleAvatar(radius: 2.2, backgroundColor: Color(0xFFFF5F57)),
+                              const Row(
+                                children: [
+                                  CircleAvatar(radius: 2.3, backgroundColor: Color(0xFFFF5F57)),
                                   SizedBox(width: 2.5),
-                                  CircleAvatar(radius: 2.2, backgroundColor: Color(0xFFFEBC2E)),
+                                  CircleAvatar(radius: 2.3, backgroundColor: Color(0xFFFEBC2E)),
                                   SizedBox(width: 2.5),
-                                  CircleAvatar(radius: 2.2, backgroundColor: Color(0xFF28C840)),
+                                  CircleAvatar(radius: 2.3, backgroundColor: Color(0xFF28C840)),
                                 ],
                               ),
                               const SizedBox(height: 8),
-                              Container(height: 5, decoration: BoxDecoration(color: widget.accent, borderRadius: BorderRadius.circular(2))),
-                              const SizedBox(height: 4),
-                              Container(height: 4, width: 16, decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(2))),
-                              const SizedBox(height: 4),
-                              Container(height: 4, width: 14, decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(2))),
+                              Container(height: 5.5, decoration: BoxDecoration(color: widget.accent, borderRadius: BorderRadius.circular(2))),
+                              const SizedBox(height: 4.5),
+                              Container(height: 4.5, width: 18, decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(2))),
+                              const SizedBox(height: 4.5),
+                              Container(height: 4.5, width: 15, decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(2))),
                             ],
                           ),
                         ),
@@ -1223,17 +1228,17 @@ class _ThemePreviewCardState extends State<_ThemePreviewCard> {
                               children: [
                                 Row(
                                   children: [
-                                    Expanded(child: Container(height: 18, decoration: BoxDecoration(color: widget.accent.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(3)))),
+                                    Expanded(child: Container(height: 20, decoration: BoxDecoration(color: widget.accent.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(3.5)))),
                                     const SizedBox(width: 4),
-                                    Expanded(child: Container(height: 18, decoration: BoxDecoration(color: Colors.pink.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(3)))),
+                                    Expanded(child: Container(height: 20, decoration: BoxDecoration(color: Colors.pink.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(3.5)))),
                                   ],
                                 ),
-                                const SizedBox(height: 4),
+                                const SizedBox(height: 4.5),
                                 Row(
                                   children: [
-                                    Expanded(child: Container(height: 18, decoration: BoxDecoration(color: Colors.purple.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(3)))),
+                                    Expanded(child: Container(height: 20, decoration: BoxDecoration(color: Colors.purple.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(3.5)))),
                                     const SizedBox(width: 4),
-                                    Expanded(child: Container(height: 18, decoration: BoxDecoration(color: Colors.teal.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(3)))),
+                                    Expanded(child: Container(height: 20, decoration: BoxDecoration(color: Colors.teal.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(3.5)))),
                                   ],
                                 ),
                               ],
@@ -1243,11 +1248,11 @@ class _ThemePreviewCardState extends State<_ThemePreviewCard> {
                       ],
                     ),
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: 8),
             Text(
               widget.label,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13.5,
                 fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w400,
                 color: widget.selected ? palette.accent : palette.primaryText,
               ),
@@ -1269,26 +1274,26 @@ class _ShortcutLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MacosPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       child: Row(
         children: [
           Expanded(
-            child: Text(label, style: TextStyle(fontSize: 13.5, color: palette.primaryText)),
+            child: Text(label, style: TextStyle(fontSize: 14.5, color: palette.primaryText)),
           ),
           Wrap(
-            spacing: 5,
+            spacing: 6,
             children: keys.map((k) {
               return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
                 decoration: BoxDecoration(
                   color: palette.controlFill,
-                  borderRadius: BorderRadius.circular(5.5),
-                  border: Border.all(color: palette.divider, width: 0.75),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: palette.divider, width: 0.8),
                 ),
                 child: Text(
                   k,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: palette.primaryText,
                   ),

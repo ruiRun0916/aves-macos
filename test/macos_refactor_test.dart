@@ -1,14 +1,16 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:aves/l10ngen/app_localizations.dart';
 import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/filters/favourite.dart';
 import 'package:aves/model/selection.dart';
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/model/source/collection_lens.dart';
 import 'package:aves/model/source/collection_source.dart';
+import 'package:aves/model/source/events.dart';
 import 'package:aves/model/source/media_store_source.dart';
-import 'package:aves/theme/themes.dart';
+import 'package:aves/services/media/enums.dart';
 import 'package:aves/widgets/desktop/desktop_inspector.dart';
 import 'package:aves/widgets/desktop/desktop_sidebar.dart';
 import 'package:aves/widgets/desktop/desktop_top_bar.dart';
@@ -16,6 +18,7 @@ import 'package:aves/widgets/desktop/macos_drag_controller.dart';
 import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:aves/widgets/desktop/macos_viewer_chrome.dart';
 import 'package:aves/widgets/settings/settings_desktop_page.dart';
+import 'package:aves_model/aves_model.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,7 +41,7 @@ Future<void> _capturePng(WidgetTester tester, GlobalKey boundaryKey, String file
 Widget _simulatedTrafficLights() {
   return const Positioned(
     left: 16,
-    top: 20,
+    top: 23,
     child: Row(
       children: [
         CircleAvatar(radius: 6, backgroundColor: Color(0xFFFF5F57)),
@@ -48,6 +51,28 @@ Widget _simulatedTrafficLights() {
         CircleAvatar(radius: 6, backgroundColor: Color(0xFF28C840)),
       ],
     ),
+  );
+}
+
+AvesEntry _makeEntry(int id, String path) {
+  return AvesEntry(
+    id: id,
+    uri: Uri.file(path).toString(),
+    path: path,
+    contentId: id,
+    pageId: null,
+    mimeType: 'image/png',
+    width: 1254,
+    height: 2048,
+    rotationDegrees: 0,
+    sizeBytes: 2400000,
+    sourceTitle: path.split('/').last.split('.').first,
+    dateAddedSecs: 1755136620,
+    dateModifiedMillis: 1755136620000,
+    sourceDateTakenMillis: 1755136620000,
+    durationMillis: null,
+    trashed: false,
+    origin: 0,
   );
 }
 
@@ -101,9 +126,62 @@ void main() {
     lens.dispose();
   });
 
+  testWidgets('DesktopSidebar 2nd-level album tree STAYS OPEN after moving photos into a subfolder', (tester) async {
+    final source = MediaStoreSource();
+    await source.init(scope: CollectionSource.fullScope);
+    final rootEntry = _makeEntry(1, '/PxEz/img1.png');
+    final subEntry = _makeEntry(2, '/PxEz/1.横屏图片/img2.png');
+    source.addEntries({rootEntry, subEntry});
+
+    final lens = CollectionLens(source: source, filters: const {});
+    final selection = Selection<AvesEntry>(toSelectableItems: (e) => {e});
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<Settings>.value(value: settings),
+          Provider<CollectionSource>.value(value: source),
+          ChangeNotifierProvider<CollectionLens>.value(value: lens),
+          ChangeNotifierProvider<Selection<AvesEntry>>.value(value: selection),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: DesktopSidebar(
+              width: 242,
+              collapsed: false,
+              collection: lens,
+              onNavigateFilters: (_) {},
+              onFoldersChanged: () async {},
+              onOpenSettings: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 2nd-level subfolder MUST be expanded by default
+    expect(find.text('PxEz'), findsOneWidget);
+    expect(find.text('1.横屏图片'), findsOneWidget);
+
+    // Simulate moving rootEntry into subfolder /PxEz/1.横屏图片
+    rootEntry.path = '/PxEz/1.横屏图片/img1.png';
+    source.eventBus.fire(EntryMovedEvent(MoveType.move, {rootEntry}));
+    await tester.pumpAndSettle();
+
+    // Subfolder MUST STILL BE EXPANDED and live count MUST update to 2!
+    expect(find.text('PxEz'), findsOneWidget);
+    expect(find.text('1.横屏图片'), findsOneWidget);
+    expect(find.text('2'), findsWidgets);
+
+    lens.dispose();
+  });
+
   testWidgets('MacosDesktopDragController shrinks over sidebar and expands back over grid', (tester) async {
     final controller = MacosDesktopDragController.instance;
-    controller.sidebarRightEdge = 228.0;
+    controller.sidebarRightEdge = 242.0;
 
     final tempFile = File('${Directory.systemTemp.path}/aves_drag_resize_test.png');
     final pngBytes = [
@@ -115,25 +193,7 @@ void main() {
     ];
     tempFile.writeAsBytesSync(pngBytes);
 
-    final entry = AvesEntry(
-      id: 99,
-      uri: Uri.file(tempFile.path).toString(),
-      path: tempFile.path,
-      contentId: 99,
-      pageId: null,
-      mimeType: 'image/png',
-      width: 200,
-      height: 200,
-      rotationDegrees: 0,
-      sizeBytes: 100,
-      sourceTitle: 'sample.png',
-      dateAddedSecs: 0,
-      dateModifiedMillis: 0,
-      sourceDateTakenMillis: null,
-      durationMillis: null,
-      trashed: false,
-      origin: 0,
-    );
+    final entry = _makeEntry(99, tempFile.path);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -173,39 +233,22 @@ void main() {
     if (tempFile.existsSync()) tempFile.deleteSync();
   });
 
-  testWidgets('Visual render verification: Gallery Shell, Viewer Chrome, and Settings (zero overflow/collision)', (tester) async {
+  testWidgets('Visual render verification v2: macOS 26 scale Gallery, Viewer, and Icon-Free Settings', (tester) async {
     tester.view.physicalSize = const Size(1280, 820);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final source = MediaStoreSource();
+    await source.init(scope: CollectionSource.fullScope);
+    final sampleEntry = _makeEntry(1, '/PxEz/pixiv_120642078_0.png');
+    final sampleEntry2 = _makeEntry(2, '/PxEz/1.横屏图片/landscape.png');
+    source.addEntries({sampleEntry, sampleEntry2});
     final lens = CollectionLens(source: source, filters: const {});
     final selection = Selection<AvesEntry>(toSelectableItems: (e) => {e});
+    selection.setSelection([sampleEntry]);
 
-    final sampleEntry = AvesEntry(
-      id: 1,
-      uri: 'file:///tmp/pixiv_120642078_0.png',
-      path: '/Users/fufu/Resilio Sync/PxEz/pixiv_120642078_0.png',
-      contentId: 1,
-      pageId: null,
-      mimeType: 'image/png',
-      width: 1254,
-      height: 2048,
-      rotationDegrees: 0,
-      sizeBytes: 3355443,
-      sourceTitle: 'pixiv_120642078_0',
-      dateAddedSecs: 1755136620,
-      dateModifiedMillis: 1755136620000,
-      sourceDateTakenMillis: 1755136620000,
-      durationMillis: null,
-      trashed: false,
-      origin: 0,
-    );
-    final sampleEntry2 = sampleEntry.copyWith(id: 2, contentId: 2, uri: 'file:///tmp/b.png');
-    selection.setSelection([sampleEntry, sampleEntry2]);
-
-    // 1. Gallery Shell (Sidebar + TopBar + MultiSelect Floating Pill + Inspector)
+    // 1. Full Gallery Shell at 1280x820 (242pt sidebar + 58pt toolbar + 36pt sidebar button at sidebar right edge)
     final shellKey = GlobalKey();
     await tester.pumpWidget(
       MultiProvider(
@@ -217,6 +260,8 @@ void main() {
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: ThemeData.light(useMaterial3: true),
           home: RepaintBoundary(
             key: shellKey,
@@ -227,7 +272,7 @@ void main() {
                   Row(
                     children: [
                       DesktopSidebar(
-                        width: 228,
+                        width: 242,
                         collapsed: false,
                         collection: lens,
                         onNavigateFilters: (_) {},
@@ -236,48 +281,106 @@ void main() {
                       ),
                       Container(width: 0.75, color: const Color(0x17000000)),
                       Expanded(
-                        child: Stack(
+                        child: Column(
                           children: [
-                            Column(
-                              children: [
-                                DesktopTopBar(
-                                  collection: lens,
-                                  onFoldersChanged: () async {},
-                                  onRefresh: () {},
-                                  onOpenSettings: () {},
-                                  showInspector: true,
-                                  canGoBack: true,
-                                  onGoBack: () {},
-                                  onToggleInspector: () {},
-                                ),
-                                Expanded(
-                                  child: Container(
-                                    color: Colors.white,
-                                    padding: const EdgeInsets.all(16),
-                                    child: GridView.count(
-                                      crossAxisCount: 4,
-                                      mainAxisSpacing: 3,
-                                      crossAxisSpacing: 3,
-                                      children: List.generate(
-                                        8,
-                                        (i) => Container(
-                                          decoration: BoxDecoration(
-                                            color: Colors.primaries[i % Colors.primaries.length].withValues(alpha: 0.22),
-                                            border: i < 2 ? Border.all(color: const Color(0xFF007AFF), width: 3) : null,
-                                          ),
-                                        ),
+                            DesktopTopBar(
+                              collection: lens,
+                              onFoldersChanged: () async {},
+                              onRefresh: () {},
+                              onOpenSettings: () {},
+                              showInspector: false,
+                              canGoBack: true,
+                              onGoBack: () {},
+                              onToggleInspector: () {},
+                            ),
+                            Expanded(
+                              child: Container(
+                                color: Colors.white,
+                                padding: const EdgeInsets.all(14),
+                                child: GridView.count(
+                                  crossAxisCount: 5,
+                                  mainAxisSpacing: 3,
+                                  crossAxisSpacing: 3,
+                                  children: List.generate(
+                                    10,
+                                    (i) => Container(
+                                      decoration: BoxDecoration(
+                                        color: Colors.primaries[i % Colors.primaries.length].withValues(alpha: 0.22),
+                                        border: i == 0 ? Border.all(color: const Color(0xFF007AFF), width: 3) : null,
                                       ),
                                     ),
                                   ),
                                 ),
-                              ],
+                              ),
                             ),
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: 18,
-                              child: Center(child: DesktopMultiSelectBar(collection: lens)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  _simulatedTrafficLights(),
+                  Positioned(
+                    left: 242 - 48,
+                    top: 11,
+                    child: MacosSidebarToggleButton(collapsed: false, onPressed: () {}),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await _capturePng(tester, shellKey, 'verify_v2_gallery.png');
+
+    // 2. Gallery Shell WITH Inspector open at 1280x820 (verify ZERO overflow / squishing!)
+    final shellInspKey = GlobalKey();
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<Settings>.value(value: settings),
+          Provider<CollectionSource>.value(value: source),
+          ChangeNotifierProvider<CollectionLens>.value(value: lens),
+          ChangeNotifierProvider<Selection<AvesEntry>>.value(value: selection),
+        ],
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: ThemeData.light(useMaterial3: true),
+          home: RepaintBoundary(
+            key: shellInspKey,
+            child: Scaffold(
+              backgroundColor: Colors.white,
+              body: Stack(
+                children: [
+                  Row(
+                    children: [
+                      DesktopSidebar(
+                        width: 242,
+                        collapsed: false,
+                        collection: lens,
+                        onNavigateFilters: (_) {},
+                        onFoldersChanged: () async {},
+                        onOpenSettings: () {},
+                      ),
+                      Container(width: 0.75, color: const Color(0x17000000)),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            DesktopTopBar(
+                              collection: lens,
+                              onFoldersChanged: () async {},
+                              onRefresh: () {},
+                              onOpenSettings: () {},
+                              showInspector: true,
+                              canGoBack: true,
+                              onGoBack: () {},
+                              onToggleInspector: () {},
                             ),
+                            const Expanded(child: SizedBox.expand()),
                           ],
                         ),
                       ),
@@ -292,7 +395,7 @@ void main() {
                   ),
                   _simulatedTrafficLights(),
                   Positioned(
-                    left: 78,
+                    left: 242 - 48,
                     top: 11,
                     child: MacosSidebarToggleButton(collapsed: false, onPressed: () {}),
                   ),
@@ -305,15 +408,17 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    await _capturePng(tester, shellKey, 'verify_gallery_shell.png');
+    await _capturePng(tester, shellInspKey, 'verify_v2_gallery_inspector.png');
 
-    // 2. Viewer Chrome (Light mode + Inspector open + Traffic lights)
+    // 3. Viewer Chrome v2 (58pt bar + 38pt action capsule + 60pt filmstrip)
     final viewerKey = GlobalKey();
     await tester.pumpWidget(
       ChangeNotifierProvider<Settings>.value(
         value: settings,
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: ThemeData.light(useMaterial3: true),
           home: RepaintBoundary(
             key: viewerKey,
@@ -324,7 +429,7 @@ void main() {
                   Center(
                     child: Container(
                       width: 480,
-                      height: 620,
+                      height: 600,
                       decoration: BoxDecoration(
                         color: const Color(0xFFE8F0FE),
                         borderRadius: BorderRadius.circular(4),
@@ -351,9 +456,9 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    await _capturePng(tester, viewerKey, 'verify_viewer_chrome.png');
+    await _capturePng(tester, viewerKey, 'verify_v2_viewer.png');
 
-    // 3. New macOS Settings (Appearance theme cards & Folders)
+    // 4. Icon-Free Native macOS Settings (Folders + Appearance)
     final settingsKey = GlobalKey();
     await tester.pumpWidget(
       MultiProvider(
@@ -363,6 +468,8 @@ void main() {
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: ThemeData.light(useMaterial3: true),
           home: RepaintBoundary(
             key: settingsKey,
@@ -378,19 +485,12 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    await _capturePng(tester, settingsKey, 'verify_settings_folders.png');
+    await _capturePng(tester, settingsKey, 'verify_v2_settings_folders.png');
 
-    // Tap '外观与显示' to visually inspect the theme preview cards
     await tester.tap(find.text('外观与显示'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await _capturePng(tester, settingsKey, 'verify_settings_appearance.png');
-
-    // Tap '快捷键一览' to inspect shortcuts sheet
-    await tester.tap(find.text('快捷键一览'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    await _capturePng(tester, settingsKey, 'verify_settings_shortcuts.png');
+    await _capturePng(tester, settingsKey, 'verify_v2_settings_appearance.png');
 
     lens.dispose();
   });
