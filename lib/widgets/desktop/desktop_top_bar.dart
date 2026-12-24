@@ -343,7 +343,7 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: palette.selectedBg.withValues(alpha: 0.65),
+        color: palette.isDark ? const Color(0xFF16283D) : const Color(0xFFEAF3FF),
         border: Border(bottom: BorderSide(color: palette.accent.withValues(alpha: 0.35))),
       ),
       child: Row(
@@ -392,23 +392,22 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
             ),
           ),
           const SizedBox(width: 8),
-          GestureDetector(
-            onTap: () => selection.browse(),
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: Container(
-                height: 26,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: palette.accent,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  '完成',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white),
-                ),
-              ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.accent,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              minimumSize: const Size(0, 28),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+            ),
+            onPressed: () {
+              final sel = context.read<Selection<AvesEntry>>();
+              sel.clearSelection();
+              sel.browse();
+            },
+            child: const Text(
+              '完成',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ),
         ],

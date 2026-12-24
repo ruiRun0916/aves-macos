@@ -100,7 +100,7 @@ class const InteractiveTile({
 
       child = MacosDraggable<List<AvesEntry>>(
         data: draggedEntries,
-        maxSimultaneousDrags: (!isSelecting || isSelected) ? 1 : 0,
+        maxSimultaneousDrags: 1,
         feedback: MacosDragFeedback(entries: draggedEntries),
         childWhenDragging: Opacity(opacity: 0.35, child: child),
         child: MouseRegion(
