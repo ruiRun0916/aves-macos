@@ -528,16 +528,26 @@ void main() {
     extentCtrl.setViewportSize(const Size(1000, 700));
     expect(extentCtrl.columnCount, 5);
 
+    int childInitCount = 0;
+    final probeKey = GlobalKey();
+    const solidBlue = Color(0xFF204880);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: MacosGridTransitionLayer(
-            controller: transitionCtrl,
-            child: ValueListenableBuilder<double>(
-              valueListenable: extentCtrl.extentNotifier,
-              builder: (_, ext, __) => Container(
-                color: Colors.white,
-                child: Center(child: Text('extent=${ext.round()}')),
+          backgroundColor: Colors.white,
+          body: RepaintBoundary(
+            key: probeKey,
+            child: MacosGridTransitionLayer(
+              controller: transitionCtrl,
+              child: _InitCounterProbe(
+                onInit: () => childInitCount++,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: extentCtrl.extentNotifier,
+                  builder: (_, ext, __) => ColoredBox(
+                    color: solidBlue,
+                    child: Center(child: Text('extent=${ext.round()}')),
+                  ),
+                ),
               ),
             ),
           ),
@@ -545,6 +555,26 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(childInitCount, 1);
+
+    Future<void> expectZeroWhiteFlash(String stage) async {
+      await tester.runAsync(() async {
+        final ro = probeKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
+        final img = await ro.toImage(pixelRatio: 1.0);
+        final bytes = (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+        // Check both outer edge (x=2, y=10) and inner area (x=40, y=40): MUST stay solid blue, zero white flash!
+        for (final (x, y) in const [(2, 10), (40, 40)]) {
+          final off = (y * img.width + x) * 4;
+          final r = bytes.getUint8(off);
+          final g = bytes.getUint8(off + 1);
+          final b = bytes.getUint8(off + 2);
+          expect(r, closeTo(0x20, 4), reason: '$stage ($x,$y) red channel flashed: rgb=($r,$g,$b)');
+          expect(g, closeTo(0x48, 4), reason: '$stage ($x,$y) green channel flashed: rgb=($r,$g,$b)');
+          expect(b, closeTo(0x80, 4), reason: '$stage ($x,$y) blue channel flashed: rgb=($r,$g,$b)');
+        }
+        img.dispose();
+      });
+    }
 
     // Simulate ⌘+ (fewer columns -> bigger tiles)
     extentCtrl.stepColumnCount(-1);
@@ -552,18 +582,48 @@ void main() {
     expect(morphCount, 1);
     expect(lastTo! > lastFrom!, isTrue);
 
-    // Mid-animation frame (120ms) should render smoothly with zero exceptions
-    await tester.pump(const Duration(milliseconds: 120));
+    // Mid-animation frame (110ms) MUST render with ZERO white alpha/edge flash and NEVER remount child!
+    await tester.pump(const Duration(milliseconds: 110));
     expect(tester.takeException(), isNull);
+    expect(childInitCount, 1);
+    await expectZeroWhiteFlash('zoom-in mid');
 
-    // Simulate rapid ⌘- (interruptible!)
+    // Simulate rapid interruptible ⌘- mid-flight -> ZERO flash, ZERO remount!
     extentCtrl.stepColumnCount(1);
     expect(extentCtrl.columnCount, 5);
     expect(morphCount, 2);
 
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(tester.takeException(), isNull);
+    expect(childInitCount, 1);
+    await expectZeroWhiteFlash('zoom-out mid');
+
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    expect(childInitCount, 1);
+    await expectZeroWhiteFlash('settled');
 
     extentCtrl.dispose();
   });
+}
+
+class _InitCounterProbe extends StatefulWidget {
+  final VoidCallback onInit;
+  final Widget child;
+
+  const _InitCounterProbe({required this.onInit, required this.child});
+
+  @override
+  State<_InitCounterProbe> createState() => _InitCounterProbeState();
+}
+
+class _InitCounterProbeState extends State<_InitCounterProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

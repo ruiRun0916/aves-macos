@@ -51,6 +51,7 @@ class _ThumbnailImageState extends State<ThumbnailImage> with SingleTickerProvid
   late final ImageStreamListener _streamListener;
   AnimationController? _fadeController;
   bool _loadedSynchronously = false;
+  bool _inInitState = false;
 
   AvesEntry get entry => widget.entry;
 
@@ -64,7 +65,9 @@ class _ThumbnailImageState extends State<ThumbnailImage> with SingleTickerProvid
   void initState() {
     super.initState();
     _streamListener = ImageStreamListener(_onImageLoad, onError: _onError);
+    _inInitState = true;
     _registerWidget(widget);
+    _inInitState = false;
   }
 
   @override
@@ -112,9 +115,17 @@ class _ThumbnailImageState extends State<ThumbnailImage> with SingleTickerProvid
     _providers.clear();
 
     if (Platform.isMacOS) {
-      // Single-decode architecture on macOS: one hardware-accelerated ImageIO quantized
-      // thumbnail (384px or 640px) — eliminates the 2x duplicate decode overhead on every image!
-      _providers.add(_ConditionalImageProvider(entry.getThumbnail(extent: extent)));
+      // Single-decode architecture on macOS with zero-flash cross-bucket RAM seeding:
+      // If we zoom across the 190pt bucket boundary (384px <-> 640px), immediately show
+      // any already-RAM-cached bucket synchronously (0ms, zero grey flash!) and silently
+      // upgrade to the target bucket without fading or clearing.
+      final target = entry.getThumbnail(extent: extent);
+      final cached = entry.cachedThumbnails;
+      final alreadyHasTarget = cached.any((p) => p.key == target.key);
+      if (!alreadyHasTarget && cached.isNotEmpty) {
+        _providers.add(_ConditionalImageProvider(cached.first));
+      }
+      _providers.add(_ConditionalImageProvider(target));
       _loadNextProvider();
       return;
     }
@@ -177,7 +188,7 @@ class _ThumbnailImageState extends State<ThumbnailImage> with SingleTickerProvid
       } else {
         _fadeController?.value = 1.0;
       }
-      if (mounted) setState(() {});
+      if (mounted && !_inInitState) setState(() {});
     }
   }
 

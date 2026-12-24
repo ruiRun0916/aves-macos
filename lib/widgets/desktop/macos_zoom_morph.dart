@@ -1,16 +1,19 @@
 import 'dart:ui' as ui;
 
+import 'package:aves/widgets/desktop/macos_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum _MorphMode { zoom, viewSwitch, layoutSwitch }
+enum _MorphMode { none, zoom, viewSwitch, layoutSwitch }
 
-/// Controller that drives 120fps Apple Photos GPU-accelerated transitions on the gallery viewport:
-/// - **Column Zoom Morph (`⌘+` / `⌘-` / Zoom Slider)**: captures an instant zero-copy GPU snapshot
-///   of the old density (`toImageSync`), commits the new layout ONCE (zero per-frame relayout jank),
-///   and cross-zooms outgoing `1.0 → ratio` while incoming glides `1/ratio → 1.0`!
-/// - **Album / Sidebar View Switch**: smooth GPU cross-fade + subtle vertical glide.
-/// - **Layout Switch (`瀑布流` / `方格` / `列表`)**: smooth GPU cross-fade + subtle scale morph.
+/// Controller that drives zero-flash, 120fps Apple Photos GPU transitions on the gallery viewport:
+/// - Keeps the child widget tree topology 100% CONSTANT at all times (never unmounts/remounts
+///   [CollectionGrid] or any [ThumbnailImage] when an animation starts or ends!).
+/// - Wraps both live grid and snapshot in solid opaque [MacosPalette.canvasBg] backing so gaps,
+///   margins, and section headers NEVER bleed through with double-vision ghosting.
+/// - Keeps the live incoming grid at 100% solid opacity while the outgoing GPU snapshot smoothly
+///   dissolves edge-to-edge on top — mathematically eliminating all alpha-blend white flashes!
+/// - Captures the outer composited viewport so rapid ⌘+/⌘- or slider scrubbing NEVER snaps!
 class MacosGridTransitionController {
   _MacosGridTransitionLayerState? _state;
 
@@ -20,7 +23,7 @@ class MacosGridTransitionController {
     if (identical(_state, state)) _state = null;
   }
 
-  /// Captures the current rendered grid on GPU and triggers a silky Apple Photos zoom morph.
+  /// Captures the current rendered grid on GPU and triggers a zero-flash Apple Photos zoom morph.
   void triggerZoomMorph(double oldExtent, double newExtent) {
     _state?._triggerZoomMorph(oldExtent, newExtent);
   }
@@ -54,16 +57,16 @@ class _MacosGridTransitionLayerState extends State<MacosGridTransitionLayer> wit
   final GlobalKey _boundaryKey = GlobalKey();
   late final AnimationController _anim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 280),
+    duration: const Duration(milliseconds: 240),
   );
   late final CurvedAnimation _curved = CurvedAnimation(
     parent: _anim,
-    curve: Curves.easeOutQuart,
+    curve: Curves.easeOutCubic,
   );
 
   ui.Image? _outgoingSnapshot;
   double _snapshotDpr = 1.0;
-  _MorphMode _mode = _MorphMode.zoom;
+  _MorphMode _mode = _MorphMode.none;
   double _zoomRatio = 1.0;
 
   @override
@@ -95,6 +98,8 @@ class _MacosGridTransitionLayerState extends State<MacosGridTransitionLayer> wit
   void _onAnimStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed || status == AnimationStatus.dismissed) {
       _disposeSnapshot();
+      _mode = _MorphMode.none;
+      _zoomRatio = 1.0;
       if (mounted) setState(() {});
     }
   }
@@ -108,7 +113,6 @@ class _MacosGridTransitionLayerState extends State<MacosGridTransitionLayer> wit
     try {
       final ro = _boundaryKey.currentContext?.findRenderObject();
       if (ro is! RenderRepaintBoundary || !ro.hasSize || ro.size.isEmpty) return null;
-      // Avoid capturing if boundary hasn't painted yet (e.g. first frame / unit test)
       if (ro.debugNeedsPaint) return null;
       final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
       _snapshotDpr = dpr;
@@ -120,15 +124,21 @@ class _MacosGridTransitionLayerState extends State<MacosGridTransitionLayer> wit
 
   void _triggerZoomMorph(double oldExtent, double newExtent) {
     if (!mounted || oldExtent <= 0 || newExtent <= 0) return;
-    final ratio = (newExtent / oldExtent).clamp(0.62, 1.62);
+    final ratio = (newExtent / oldExtent).clamp(0.86, 1.16);
     if ((ratio - 1.0).abs() < 0.015) return;
 
+    // Capture the exact composited frame currently on screen BEFORE disposing any in-flight snapshot.
     final snap = _captureGpuSnapshot();
-    _disposeSnapshot();
-    _outgoingSnapshot = snap;
+    if (snap != null) {
+      _disposeSnapshot();
+      _outgoingSnapshot = snap;
+    } else if (_outgoingSnapshot == null) {
+      // Never run a bare scale jump without a backing snapshot.
+      return;
+    }
     _mode = _MorphMode.zoom;
     _zoomRatio = ratio;
-    _anim.duration = const Duration(milliseconds: 280);
+    _anim.duration = const Duration(milliseconds: 220);
     _anim.forward(from: 0.0);
     setState(() {});
   }
@@ -136,11 +146,15 @@ class _MacosGridTransitionLayerState extends State<MacosGridTransitionLayer> wit
   void _triggerViewSwitch() {
     if (!mounted) return;
     final snap = _captureGpuSnapshot();
-    _disposeSnapshot();
-    _outgoingSnapshot = snap;
+    if (snap != null) {
+      _disposeSnapshot();
+      _outgoingSnapshot = snap;
+    } else if (_outgoingSnapshot == null) {
+      return;
+    }
     _mode = _MorphMode.viewSwitch;
     _zoomRatio = 1.0;
-    _anim.duration = const Duration(milliseconds: 210);
+    _anim.duration = const Duration(milliseconds: 185);
     _anim.forward(from: 0.0);
     setState(() {});
   }
@@ -148,130 +162,116 @@ class _MacosGridTransitionLayerState extends State<MacosGridTransitionLayer> wit
   void _triggerLayoutSwitch() {
     if (!mounted) return;
     final snap = _captureGpuSnapshot();
-    _disposeSnapshot();
-    _outgoingSnapshot = snap;
+    if (snap != null) {
+      _disposeSnapshot();
+      _outgoingSnapshot = snap;
+    } else if (_outgoingSnapshot == null) {
+      return;
+    }
     _mode = _MorphMode.layoutSwitch;
     _zoomRatio = 1.0;
-    _anim.duration = const Duration(milliseconds: 230);
+    _anim.duration = const Duration(milliseconds: 205);
     _anim.forward(from: 0.0);
     setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
-    final childBoundary = RepaintBoundary(
-      key: _boundaryKey,
-      child: widget.child,
-    );
+    final canvasBg = MacosPalette.of(context).canvasBg;
 
-    if (!_anim.isAnimating && _outgoingSnapshot == null) {
-      return childBoundary;
-    }
-
-    return AnimatedBuilder(
-      animation: _curved,
-      child: childBoundary,
-      builder: (context, liveGrid) {
-        final t = _curved.value;
-        final snap = _outgoingSnapshot;
-
-        Widget incoming = liveGrid!;
-        Widget? outgoing;
-
-        switch (_mode) {
-          case _MorphMode.zoom:
-            // Incoming new density glides smoothly from old visual scale (1/ratio) -> 1.0
-            final inScale = ui.lerpDouble(1.0 / _zoomRatio, 1.0, t)!;
-            final inOpacity = (0.30 + 0.70 * t).clamp(0.0, 1.0);
-            incoming = Opacity(
-              opacity: inOpacity,
-              child: Transform.scale(
-                scale: inScale,
-                alignment: Alignment.topCenter,
-                filterQuality: FilterQuality.medium,
-                child: liveGrid,
+    // CRITICAL: Keep the widget tree topology 100% IDENTICAL whether idle or animating
+    // so Flutter NEVER unmounts/remounts CollectionGrid or ThumbnailImage (zero flash!).
+    // Outer RepaintBoundary captures the exact composited pixels (even mid-animation);
+    // inner RepaintBoundary + opaque ColoredBox prevents grid repaints and transparent bleed-through.
+    return ClipRect(
+      child: RepaintBoundary(
+        key: _boundaryKey,
+        child: ColoredBox(
+          color: canvasBg,
+          child: AnimatedBuilder(
+            animation: _curved,
+            child: RepaintBoundary(
+              child: ColoredBox(
+                color: canvasBg,
+                child: widget.child,
               ),
-            );
-            if (snap != null) {
-              // Outgoing old density scales cleanly from 1.0 -> ratio while dissolving out
-              final outScale = ui.lerpDouble(1.0, _zoomRatio, t)!;
-              final outOpacity = (1.0 - t).clamp(0.0, 1.0);
-              outgoing = IgnorePointer(
-                child: Opacity(
-                  opacity: outOpacity,
-                  child: Transform.scale(
-                    scale: outScale,
-                    alignment: Alignment.topCenter,
-                    filterQuality: FilterQuality.medium,
-                    child: RawImage(
-                      image: snap,
-                      scale: _snapshotDpr,
-                      fit: BoxFit.fill,
+            ),
+            builder: (context, liveGrid) {
+              final isActive = _anim.isAnimating && _mode != _MorphMode.none;
+              final t = isActive ? _curved.value : 1.0;
+              final snap = isActive ? _outgoingSnapshot : null;
+
+              double inScale = 1.0;
+              double inDy = 0.0;
+              double outScale = 1.0;
+              double outOpacity = 0.0;
+
+              if (isActive) {
+                switch (_mode) {
+                  case _MorphMode.zoom:
+                    // Mathematically 100% full-bleed & zero-flash GPU morph:
+                    // BOTH inScale and outScale are ALWAYS >= 1.0, and liveGrid stays 100% opaque,
+                    // guaranteeing 0% alpha-blend white flash and 0px edge margin flash at every frame!
+                    // - Zoom IN (_zoomRatio > 1): outgoing scales 1.0 -> ratio while dissolving cleanly
+                    //   over the 100% full-bleed incoming grid.
+                    // - Zoom OUT (_zoomRatio < 1): incoming pulls back 1/ratio -> 1.0 while outgoing
+                    //   dissolves cleanly edge-to-edge on top.
+                    if (_zoomRatio >= 1.0) {
+                      inScale = 1.0;
+                      outScale = ui.lerpDouble(1.0, _zoomRatio, t)!;
+                    } else {
+                      inScale = ui.lerpDouble((1.0 / _zoomRatio).clamp(1.0, 1.15), 1.0, t)!;
+                      outScale = 1.0;
+                    }
+                    outOpacity = (1.0 - t).clamp(0.0, 1.0);
+                  case _MorphMode.viewSwitch:
+                    inDy = 0.0;
+                    outOpacity = (1.0 - t).clamp(0.0, 1.0);
+                  case _MorphMode.layoutSwitch:
+                    inScale = ui.lerpDouble(1.03, 1.0, t)!;
+                    outScale = 1.0;
+                    outOpacity = (1.0 - t).clamp(0.0, 1.0);
+                  case _MorphMode.none:
+                    break;
+                }
+              }
+
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Transform.translate(
+                    offset: Offset(0, inDy),
+                    child: Transform.scale(
+                      scale: inScale,
+                      alignment: Alignment.topCenter,
+                      filterQuality: FilterQuality.medium,
+                      child: liveGrid,
                     ),
                   ),
-                ),
-              );
-            }
-          case _MorphMode.viewSwitch:
-            final inDy = ui.lerpDouble(10.0, 0.0, t)!;
-            incoming = Opacity(
-              opacity: t.clamp(0.0, 1.0),
-              child: Transform.translate(
-                offset: Offset(0, inDy),
-                child: liveGrid,
-              ),
-            );
-            if (snap != null) {
-              outgoing = IgnorePointer(
-                child: Opacity(
-                  opacity: (1.0 - t).clamp(0.0, 1.0),
-                  child: RawImage(
-                    image: snap,
-                    scale: _snapshotDpr,
-                    fit: BoxFit.fill,
-                  ),
-                ),
-              );
-            }
-          case _MorphMode.layoutSwitch:
-            final inScale = ui.lerpDouble(0.975, 1.0, t)!;
-            incoming = Opacity(
-              opacity: (0.25 + 0.75 * t).clamp(0.0, 1.0),
-              child: Transform.scale(
-                scale: inScale,
-                alignment: Alignment.topCenter,
-                child: liveGrid,
-              ),
-            );
-            if (snap != null) {
-              final outScale = ui.lerpDouble(1.0, 1.025, t)!;
-              outgoing = IgnorePointer(
-                child: Opacity(
-                  opacity: (1.0 - t).clamp(0.0, 1.0),
-                  child: Transform.scale(
-                    scale: outScale,
-                    alignment: Alignment.topCenter,
-                    child: RawImage(
-                      image: snap,
-                      scale: _snapshotDpr,
-                      fit: BoxFit.fill,
+                  if (snap != null && outOpacity > 0.001)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Opacity(
+                          opacity: outOpacity,
+                          child: Transform.scale(
+                            scale: outScale,
+                            alignment: Alignment.topCenter,
+                            filterQuality: FilterQuality.medium,
+                            child: RawImage(
+                              image: snap,
+                              scale: _snapshotDpr,
+                              fit: BoxFit.fill,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
+                ],
               );
-            }
-        }
-
-        return ClipRect(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              incoming,
-              if (outgoing != null) Positioned.fill(child: outgoing),
-            ],
+            },
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
